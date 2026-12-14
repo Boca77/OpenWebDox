@@ -1,16 +1,13 @@
 // Image UI for the demo: Insert image, the floating toolbar under a selected image (text
 // wrapping, options, delete) and the Image options side panel, as in Google Docs.
 
+import { t } from "./i18n.js";
+import { icon as uiIcon, menuKeys, toast } from "./ui.js";
+
 const $ = (id) => document.getElementById(id);
 
 const PT_PER_IN = 72;
-const WRAPS = [
-  ["inline", "In line"],
-  ["wrap", "Wrap text"],
-  ["break", "Break text"],
-  ["behind", "Behind text"],
-  ["front", "In front of text"],
-];
+const WRAPS = ["inline", "wrap", "break", "behind", "front"].map((mode) => [mode, t(`wrap.${mode}`)]);
 
 /** 20×20 icons: the picture as a filled box, text as lines, arranged as each mode lays out. */
 const WRAP_ICONS = {
@@ -20,8 +17,7 @@ const WRAP_ICONS = {
   behind: '<rect x="5" y="4" width="10" height="12" class="fill soft"/><path d="M3 6h14M3 10h14M3 14h14"/>',
   front: '<path d="M3 6h14M3 10h14M3 14h14"/><rect x="5" y="4" width="10" height="12" class="fill"/>',
 };
-const icon = (mode) =>
-  `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">${WRAP_ICONS[mode]}</svg>`;
+const icon = (mode) => `<svg class="wrap-icon" viewBox="0 0 20 20" aria-hidden="true">${WRAP_ICONS[mode]}</svg>`;
 
 export function setUpImages(view) {
   setUpInsert(view);
@@ -48,7 +44,8 @@ function setUpInsert(view) {
     try {
       await view.insertImageFile(file);
     } catch (err) {
-      alert(`Couldn't read that image: ${err.message ?? err}`);
+      console.error(err);
+      toast(t("image.unreadable"), "danger");
     }
     view.focusEditor();
   });
@@ -64,9 +61,11 @@ function setUpToolbar(view) {
     li.setAttribute("role", "none");
     const b = document.createElement("button");
     b.type = "button";
+    b.className = "menu-item";
     b.setAttribute("role", "menuitemradio");
     b.dataset.mode = mode;
-    b.innerHTML = `${icon(mode)}<span>${label}</span><svg class="check" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>`;
+    b.innerHTML = `${icon(mode)}<span></span>${uiIcon("check", "icon tick")}`;
+    b.querySelector("span").textContent = label;
     li.append(b);
     menu.append(li);
     return b;
@@ -94,15 +93,9 @@ function setUpToolbar(view) {
     view.setImageWrap(b.dataset.mode);
     view.focusEditor();
   });
-  menu.addEventListener("keydown", (e) => {
-    const i = items.indexOf(document.activeElement);
-    if (e.key === "Escape") {
-      closeMenu();
-      trigger.focus();
-    } else if (e.key === "ArrowDown") items[(i + 1) % items.length].focus();
-    else if (e.key === "ArrowUp") items[(i - 1 + items.length) % items.length].focus();
-    else return;
-    e.preventDefault();
+  menuKeys(menu, "[role=menuitemradio]", () => {
+    closeMenu();
+    trigger.focus();
   });
   document.addEventListener("pointerdown", (e) => {
     if (!menu.hidden && !menu.contains(e.target) && !trigger.contains(e.target)) closeMenu();
@@ -134,7 +127,7 @@ function setUpToolbar(view) {
     bar.hidden = false;
     const wrap = props.inTable ? "inline" : props.wrap;
     trigger.querySelector(".current").innerHTML = icon(wrap);
-    trigger.setAttribute("aria-label", `Text wrapping: ${WRAPS.find(([m]) => m === wrap)[1]}`);
+    trigger.setAttribute("aria-label", t("image.wrapNow", { mode: WRAPS.find(([m]) => m === wrap)[1] }));
     for (const b of items) {
       b.setAttribute("aria-checked", String(b.dataset.mode === wrap));
       // In a table cell an image is always in line.
@@ -203,10 +196,11 @@ function setUpPanel(view) {
   for (const [mode, label] of WRAPS) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "wrap-choice";
+    b.className = "menu-item wrap-choice";
     b.dataset.mode = mode;
     b.setAttribute("aria-pressed", "false");
-    b.innerHTML = `${icon(mode)}<span>${label}</span>`;
+    b.innerHTML = `${icon(mode)}<span></span>`;
+    b.querySelector("span").textContent = label;
     b.addEventListener("click", () => view.setImageWrap(mode));
     wrapGroup.append(b);
   }
@@ -266,9 +260,6 @@ function setUpPanel(view) {
     $("position-section").classList.toggle("off", !positioned);
     for (const id of ["img-x", "img-y"]) $(id).disabled = !positioned;
     $("img-y").disabled = !positioned || wrap === "break";
-    $("position-note").textContent = positioned
-      ? "Measured from the left margin and the top of the paragraph the image is anchored to. It moves with that paragraph."
-      : "In-line images sit in the text. Choose another wrapping to position this one.";
     set("img-x", inches(p.x));
     set("img-y", inches(p.y));
     for (const b of panel.querySelectorAll("[data-recolor]")) {

@@ -1,15 +1,14 @@
-# Handoff — what's next (2026-10-25)
+# Handoff — what's next (2026-12-14)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D21) before changing anything. This file is the short version: where things stand, what to
+(D1–D23) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M19 are done; **M20 (footnotes) is half built** — see "In progress" below.
-M9 (images) is committed (`c62b55e`); M10–M20 may not be committed yet — check `git status`.
-At the last stop everything was green: `cargo test --workspace`, clippy, fmt, and every
-browser suite (e2e, lists, formats, pages, editing, comments, images, collab).
+Milestones M0–M20 are done. At the last stop everything was green: `cargo test --workspace`
+(305 tests), clippy, fmt, and every browser suite (e2e, images, lists, formats, pages, editing,
+comments, footnotes, collab).
 
 | Area | State |
 |---|---|
@@ -49,63 +48,19 @@ Emoji and CJK (M18, D20) render: Noto Emoji bundled; CJK fonts via `npm run fetc
 Comments (M19, D21) are built: add, reply, resolve, delete, highlights, sidebar cards in the
 demo, Word export. `npm run e2e:comments`.
 
-Not built: suggestions (tracked changes), bidi caret movement, colour emoji. Footnotes are
-in progress.
+Footnotes (M20, D22) are built: Ctrl+Alt+F and Insert footnote, notes at the foot of the page
+in 10 pt, click a reference number to reach its note (and the note's number to go back), PDF
+and Word footnotes. `npm run e2e:footnotes`.
 
-## In progress: M20 — Footnotes
+The demo wears the eFakta design system (D23, `DESIGN-SYSTEM.md` from the eFakta team, kept
+outside the repo): Golos Text, light/dark (`?theme=dark`, or the moon button, stored in
+`localStorage.darkMode`), Macedonian by default (`?lang=en`). Strings live in `demo/i18n.js`;
+selects are drawn as menus by `demo/ui.js` over hidden native selects, which stay the source of
+truth (tests set their `value` directly). Tests read state attributes (`data-state`,
+`data-mode`), not translated words; `e2e:comments` runs with `?lang=en`.
 
-Done (tested, nothing user-visible yet):
-- **Model** (`crates/opendox-model/src/footnote.rs`, tests `tests/footnotes.rs`, 8 tests): a
-  reference is the object placeholder marked `footnote = <id>` (mark `ExpandType::None`) in
-  body or cell text; the note's text is a `LoroText` in the `footnotes` map under that id;
-  the last paragraph's format lives in `footnote_tail` under `<id>|<key>`.
-  `insert_footnote_at(outline, pos) -> id` (body/cells only, else `FootnoteOutsideBody`),
-  `delete_footnote(outline, id)`. `TextRef::Footnote(id)`, `Region::Footnote`.
-  `Outline::footnotes: Vec<FootnoteSlots { id, reference, slots }>` in number order (= order
-  of references), each note a region after the footer; `footnote(id)`, `footnote_at(pos)`;
-  `region_bounds` is per note, so selection/deletes never cross notes. Body references are
-  found in the same delta pass as tables (`scan_body`), cell references by scanning cells
-  whose text has a placeholder. Deleting a reference drops the note; undo restores both.
-- **Layout** (`pagination.rs`, tests `tests/footnotes.rs`, 7 tests):
-  `Paginator::layout_with_notes(engine, blocks, header, footer, &[NoteInput])`
-  (`layout_document` now calls it with no notes). A reference is an object with
-  `ObjectMode::Field(FieldKind::Note(n))`, sized to its number and drawn as a `PlacedLabel`
-  in the style at its placeholder. Each note goes at the foot of the page holding its
-  reference's line, under a rule a third of the width (`NOTE_SEPARATOR` = 12 pt of space);
-  a line whose notes don't fit moves to the next page. Note paragraphs are numbered after
-  the footer's (`note_paragraphs()`), their lines appended last in `placed_lines` with
-  `Zone::Footnote`. `shape_label` now applies `baseline_shift` (so superscript labels and
-  markers are raised; existing markers pass 0).
-- wasm: only `region()` returns 3 for a footnote.
-
-To do, in order:
-1. **wasm `Editor::layout()`** (`crates/opendox-wasm/src/lib.rs` ~line 1370): for footnote
-   slots use a 10 pt default size (Google Docs); for each `outline.footnotes[k]` find the slot
-   holding `reference`, push an `ObjectInput { mode: Field(FieldKind::Note(k+1)), key:
-   usize::MAX, .. }` at its byte plus a superscript `StyleSpan` over the placeholder
-   (`SCRIPT_SCALE`, shift `size * 0.33`, as `style_spans` does); give each note's first slot
-   a marker `"k+1"` in superscript style; build `NoteInput { paragraph: slot index, byte,
-   paragraphs: note slots mapped through para }` and call `layout_with_notes`. Until this is
-   done, a document with a footnote (none can be made from the UI yet) would lay out its
-   note slots nowhere.
-2. wasm API: `insert_footnote(pos) -> caret at the note's start` (fresh outline after the
-   edit), `footnote_reference(pos)` (in a note → its reference, for jumping back),
-   `footnote_near(pos)` (a reference at/just before the caret → its note), `delete_footnote`.
-3. Editor/demo: Ctrl+Alt+F (Google Docs) and an Insert → Footnote toolbar button; clicking
-   a reference number jumps to its note. Load the design-hub skill first (CLAUDE.md).
-4. .docx: `word/footnotes.xml` with separator (-1) and continuation separator (0) notes,
-   `<w:footnoteReference w:id=".."/>` runs (superscript), content-type override and a
-   relationship from `document.xml`. PDF needs nothing (labels and rules are drawn already);
-   check with `pdftotext`.
-5. Tests: wasm unit test for layout with a footnote; `scripts/e2e-footnotes.mjs` +
-   `npm run e2e:footnotes`; a collab check that a note reaches the other tab.
-6. Docs: roadmap M20 section + Known debt (below), decision D22, CLAUDE.md command line.
-
-Known limits so far (for the roadmap's Known debt): a note never continues onto the next
-page (a note taller than the space below its line moves the line; one taller than a page
-overlaps the body); notes referenced in a table row are added after the row piece is
-placed, so they can push past the bottom margin; no footnote numbering styles (always
-1, 2, 3…, never restarting per page); images in notes are laid out in line.
+Not built: suggestions (tracked changes), bidi caret movement, colour emoji, .docx import,
+an accessible (screen-reader) mirror of the canvas.
 
 ## How to run and verify
 
@@ -126,6 +81,14 @@ Checking exports by hand (not in CI):
   PDF). Always `Quit()` in a `finally`.
 
 ## Next, in priority order
+
+The owner's goal is a v1: an embeddable library plus a reference server, out of the demo.
+Release blockers, roughly in order: decide the public API (the toolbar, comment cards, outline
+and panels live in `demo/`, not in `packages/editor`); publishable packages (versions are
+0.0.0, crates `publish = false`, the npm package doesn't ship the wasm); README and API docs;
+CI running cargo and the browser suites. Then what adopters need: .docx import, a
+screen-reader mirror of the canvas, server identity/permissions, a security pass on paste and
+links. The export follow-ups below still stand.
 
 ### 1. Export follow-ups (owner flagged export as important)
 - Embed fonts in the .docx so Word shows Noto everywhere: obfuscated `.odttf` parts +
@@ -174,6 +137,10 @@ restack (~7 ms at 115 pages).
   separate click gestures at one spot, or they become one multi-click.
 - **Pages off screen aren't painted.** A test reading pixels of a page far below the window
   must scroll to it or call `view.renderer.paintAll()` first.
+- **Toolbar popovers sit under the format bar** unless they have a `z-index`; the table
+  picker had none and the e2e table checks failed for a while because a click on the grid
+  landed on Undo. Popovers anchored to the right of their button can also leave the window
+  when buttons are added before them: check at 1000 px.
 - After `git stash` experiments, rebuild (`npm run build`): `pkg/` keeps whatever was built
   last, and a demo calling a newer wasm API fails at startup with `window.opendox` undefined.
 - `.cargo/config.toml` is local and untracked (target dir outside OneDrive, LLVM for wasm).

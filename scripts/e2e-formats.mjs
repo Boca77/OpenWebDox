@@ -122,7 +122,7 @@ check(
 
 // 3. Highlight, then None removes it.
 await clickEl("#highlight-trigger");
-check("None reads None for highlight", (await ev(`document.getElementById('color-none').textContent`)) === "None");
+check("None reads None for highlight", (await ev(`document.getElementById('color-none').dataset.mode`)) === "none");
 await clickEl('#swatches [data-color="#fff475"]');
 check("highlight set", (await fmt()).highlight === "#fff475");
 check("highlight drawn first", (await drawn(0)).kinds[0] === 0);

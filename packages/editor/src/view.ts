@@ -121,8 +121,17 @@ export interface EditorEngine extends LayoutSource {
   has_footer(): boolean;
   /** 0 page number, 1 page count; returns the caret after it. */
   insert_field(pos: number, kind: number): number;
-  /** 0 body, 1 header, 2 footer. */
+  /** 0 body, 1 header, 2 footer, 3 a footnote. */
   region(pos: number): number;
+  /** A footnote at `pos` (body or table text); returns the caret at the start of its note. */
+  insert_footnote(pos: number): number;
+  /** In a note: the position just after its reference. */
+  footnote_reference(pos: number): number | undefined;
+  /** A reference at `pos` or just before it: the start of its note. */
+  footnote_near(pos: number): number | undefined;
+  footnote_count(): number;
+  /** Removes the footnote referenced at `pos` or holding `pos`; returns where the reference was. */
+  delete_footnote(pos: number): number;
   /** `[first, last]` of `pos`'s region. */
   region_bounds(pos: number): Uint32Array;
   /** Start of the header (1) or footer (2). */
@@ -232,8 +241,11 @@ export interface Comment {
 }
 
 /** Where the caret is: the body (with its tables), the page header or the page footer. */
-export type DocRegion = "body" | "header" | "footer";
-const REGIONS: DocRegion[] = ["body", "header", "footer"];
+/** Which part of the document the caret is in; "footnote" is any footnote's text. */
+export type DocRegion = "body" | "header" | "footer" | "footnote";
+const REGIONS: DocRegion[] = ["body", "header", "footer", "footnote"];
+/** Points either side of a footnote reference's number that still count as clicking it. */
+const NOTE_SLACK = 2;
 
 export type ListType = "none" | "bullet" | "number" | "check";
 const LISTS: ListType[] = ["none", "bullet", "number", "check"];
@@ -330,21 +342,34 @@ function wordKey(e: KeyboardEvent): boolean {
 }
 
 const STYLE_ID = "opendox-editor-style";
+/*
+ * Apps theme the editor with these custom properties (defaults in brackets):
+ * --opendox-accent (#2f5bd3): image frame, handles and rotate stem;
+ * --opendox-selection (accent at 28%): the selection while focused;
+ * --opendox-selection-blurred (grey): the selection while the editor isn't focused;
+ * --opendox-caret (#1d2129): the caret, drawn on the page, so dark on white paper;
+ * --opendox-ui-font (system-ui): remote people's name flags.
+ */
 const STYLES = `
 .opendox-editor { position: relative; cursor: text; }
 .opendox-caret {
-  position: absolute; width: 1.5px; background: #1d2129;
+  position: absolute; width: 1.5px; background: var(--opendox-caret, #1d2129);
   animation: opendox-blink 1.06s steps(1) infinite;
 }
 @keyframes opendox-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .opendox-caret { animation: none; } }
 .opendox-editor:not(.opendox-focused) .opendox-caret { display: none; }
-.opendox-selection { position: absolute; background: rgb(47 91 211 / 0.28); }
-.opendox-editor:not(.opendox-focused) .opendox-selection { background: rgb(74 81 92 / 0.18); }
+.opendox-selection {
+  position: absolute;
+  background: var(--opendox-selection, color-mix(in srgb, var(--opendox-accent, #2f5bd3) 28%, transparent));
+}
+.opendox-editor:not(.opendox-focused) .opendox-selection {
+  background: var(--opendox-selection-blurred, rgb(74 81 92 / 0.18));
+}
 .opendox-remote-caret { position: absolute; width: 2px; margin-left: -1px; }
 .opendox-remote-name {
   position: absolute; bottom: 100%; left: 0; padding: 0 4px; border-radius: 2px 2px 2px 0;
-  color: #fff; font: 600 11px/16px system-ui, sans-serif; white-space: nowrap;
+  color: #fff; font: 600 11px/16px var(--opendox-ui-font, system-ui), sans-serif; white-space: nowrap;
 }
 .opendox-remote-selection { position: absolute; }
 .opendox-input {
@@ -353,17 +378,20 @@ const STYLES = `
   color: #1d2129; background: transparent; font-family: inherit; line-height: 1;
 }
 .opendox-image-frame {
-  position: absolute; box-sizing: border-box; border: 1.5px solid #2f5bd3;
+  position: absolute; box-sizing: border-box; border: 1.5px solid var(--opendox-accent, #2f5bd3);
   pointer-events: auto; cursor: move; touch-action: none;
 }
 .opendox-image-frame.opendox-inline { cursor: default; }
 .opendox-handle {
   position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box;
-  background: #fff; border: 1.5px solid #2f5bd3; pointer-events: auto; touch-action: none;
+  background: #fff; border: 1.5px solid var(--opendox-accent, #2f5bd3); pointer-events: auto; touch-action: none;
 }
 .opendox-handle::before { content: ""; position: absolute; inset: -17px; }
 .opendox-handle.opendox-rotate { border-radius: 50%; cursor: grab; }
-.opendox-stem { position: absolute; left: 50%; width: 1.5px; height: 20px; top: -20px; margin-left: -0.75px; background: #2f5bd3; }
+.opendox-stem {
+  position: absolute; left: 50%; width: 1.5px; height: 20px; top: -20px; margin-left: -0.75px;
+  background: var(--opendox-accent, #2f5bd3);
+}
 .opendox-editor.opendox-image-selected .opendox-caret { display: none; }
 .opendox-input.opendox-composing {
   opacity: 1; width: auto; min-width: 2em; field-sizing: content; background: #fff;
@@ -894,7 +922,7 @@ export class EditorView {
    * Adds the header or footer (and puts the caret in it), or removes it with its text. Adding
    * one that exists just moves the caret there.
    */
-  setMargin(region: Exclude<DocRegion, "body">, on: boolean): void {
+  setMargin(region: "header" | "footer", on: boolean): void {
     const e = this.engine;
     const has = region === "header" ? e.has_header() : e.has_footer();
     if (on && !has) {
@@ -919,10 +947,23 @@ export class EditorView {
 
   /** Inserts a page number or page count at the caret, which must be in the header or footer. */
   insertField(kind: "page" | "pages"): void {
-    if (this.engine.region(this.focus) === 0) return;
+    const region = this.engine.region(this.focus);
+    if (region !== 1 && region !== 2) return;
     const at = this.deleteSelectionRaw();
     this.collapseTo(this.engine.insert_field(at, kind === "pages" ? 1 : 0), false);
     this.edited();
+  }
+
+  /**
+   * Ctrl+Alt+F: a footnote after the caret or selection, with the caret moved into its note
+   * at the foot of the page. Only in body or table text; returns whether one was added.
+   */
+  insertFootnote(): boolean {
+    if (this.readOnly || this.engine.region(this.focus) !== 0) return false;
+    const at = Math.max(this.anchor, this.focus);
+    this.collapseTo(this.engine.insert_footnote(at), false);
+    this.edited();
+    return true;
   }
 
   /** Ctrl+Enter: continues on a new page from the caret (replacing any selection). */
@@ -1105,6 +1146,10 @@ export class EditorView {
     if (!hit) return;
     // Keep focus in the textarea and stop the browser starting its own text selection.
     e.preventDefault();
+    if (pt && !e.shiftKey && this.followFootnote(pt.page, pt.x, pt.y, hit[0])) {
+      this.focusEditor();
+      return;
+    }
     const url = (e.ctrlKey || e.metaKey) && this.engine.link_at(hit[0]);
     if (url) {
       this.onOpenLink(url);
@@ -1136,6 +1181,37 @@ export class EditorView {
   private onOpenLink(url: string): void {
     const safe = /^(https?:|mailto:)/i.test(url) ? url : /^[\w.-]+\.[a-z]{2,}/i.test(url) ? `https://${url}` : null;
     if (safe) window.open(safe, "_blank", "noopener,noreferrer");
+  }
+
+  /**
+   * A click on a footnote reference's number moves the caret to its note; a click on a
+   * note's own number moves it back to the reference. Returns whether it was one.
+   */
+  private followFootnote(page: number, x: number, y: number, pos: number): boolean {
+    const e = this.engine;
+    const item = e.marker_at(page, x, y);
+    if (item !== undefined && e.region(item) === 3) {
+      const back = e.footnote_reference(item);
+      if (back === undefined) return false;
+      this.collapseTo(back, false);
+      // Draws the caret there and scrolls it into view: the reference may be pages away.
+      this.drawSelection();
+      return true;
+    }
+    const note = e.footnote_near(pos);
+    if (note === undefined) return false;
+    const ref = e.footnote_reference(note);
+    if (ref === undefined) return false;
+    // Only on the number itself, with a little slack as it's a small target (as list
+    // markers have): a click further beside it places the caret as usual.
+    const a = e.caret_rect(ref - 1, false);
+    const b = e.caret_rect(ref, true);
+    if (!a || !b || a[0] !== page || b[0] !== page) return false;
+    if (x < a[1] - NOTE_SLACK || x > b[1] + NOTE_SLACK || y < a[2] || y > a[3]) return false;
+    this.collapseTo(note, false);
+    // Draws the caret in the note and scrolls it into view: the note is at the page's foot.
+    this.drawSelection();
+    return true;
   }
 
   /** A click on a checklist item's box ticks or clears it. Returns whether it was one. */
@@ -1380,6 +1456,12 @@ export class EditorView {
       e.preventDefault();
       return;
     }
+    // Ctrl+Alt+F: footnote, as in Google Docs.
+    if (mod && e.altKey && !e.shiftKey && e.code === "KeyF" && !this.readOnly) {
+      this.insertFootnote();
+      e.preventDefault();
+      return;
+    }
     // Ctrl+Alt+0–6: normal text, heading 1–6, as in Google Docs.
     if (mod && e.altKey && !e.shiftKey && /^Digit[0-6]$/.test(e.code)) {
       const n = Number(e.code.slice(5));
@@ -1442,7 +1524,8 @@ export class EditorView {
       case "a":
       case "A": {
         if (!mod) return;
-        // Everything in the caret's region: the body, or all of the header or footer.
+        // Everything in the caret's region: the body, all of the header or footer, or one
+        // footnote.
         const [first, last] = this.engine.region_bounds(this.focus);
         this.anchor = first;
         this.focus = last;

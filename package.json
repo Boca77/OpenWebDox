@@ -17,6 +17,7 @@
     "e2e:pages": "node scripts/e2e-pages.mjs",
     "e2e:editing": "node scripts/e2e-editing.mjs",
     "e2e:comments": "node scripts/e2e-comments.mjs",
+    "e2e:footnotes": "node scripts/e2e-footnotes.mjs",
     "sync-server": "cargo run -p opendox-server --release --",
     "e2e:collab": "node scripts/e2e-collab.mjs"
   }

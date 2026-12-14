@@ -1,1271 +1,408 @@
 <!doctype html>
-<html lang="en">
+<html lang="mk">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>opendox demo</title>
-    <style>
-      :root {
-        --canvas-bg: #e6e8ec;
-        --bar-bg: #f7f8fa;
-        --surface: #ffffff;
-        --hairline: #c9cdd4;
-        --text: #1d2129;
-        --text-muted: #4a515c;
-        --accent: #2f5bd3;
-        --accent-soft: rgb(47 91 211 / 0.16);
-        --page-shadow: 0 1px 3px rgb(40 48 64 / 0.18);
-        --menu-shadow: 0 4px 16px rgb(40 48 64 / 0.16), 0 0 0 1px var(--hairline);
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        min-height: 100dvh;
-        background: var(--canvas-bg);
-        color: var(--text);
-        font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
-      }
-      header {
-        position: sticky;
-        top: 0;
-        z-index: 3;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 20px;
-        padding: 0 16px;
-        background: var(--bar-bg);
-        border-bottom: 1px solid var(--hairline);
-      }
-      h1 {
-        margin: 0;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      #stats,
-      .stats {
-        margin: 0;
-        display: flex;
-        gap: 16px;
-        color: var(--text-muted);
-        font-variant-numeric: tabular-nums;
-      }
-      #stats dt,
-      .stats dt {
-        display: inline;
-      }
-      #stats dd,
-      .stats dd {
-        display: inline;
-        margin: 0 0 0 4px;
-        color: var(--text);
-        font-weight: 600;
-      }
-      /* Collaboration: document id, connection state, who's here. */
-      #sync {
-        display: flex;
-        align-items: center;
-        gap: 16px;
-      }
-      #sync[hidden] {
-        display: none;
-      }
-      #people {
-        display: flex;
-        gap: 12px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      #people li {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      #people .swatch {
-        width: 10px;
-        height: 10px;
-        border-radius: 2px;
-      }
-      .tools {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-left: auto;
-      }
-      button,
-      select {
-        min-height: 44px;
-        font: inherit;
-        color: var(--text);
-      }
-      .tool {
-        padding: 0 12px;
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: 4px;
-        cursor: pointer;
-      }
-      .tool:hover,
-      .tool[aria-expanded="true"] {
-        background: var(--surface);
-        border-color: var(--hairline);
-      }
-      /* A toggle that's on: fill and border, so the state doesn't rest on colour alone. */
-      .tool[aria-pressed="true"] {
-        background: var(--accent-soft);
-        border-color: var(--accent);
-      }
-      .tool:disabled {
-        color: var(--text-muted);
-        cursor: default;
-        opacity: 0.6;
-      }
-      .tool:disabled:hover {
-        background: transparent;
-        border-color: transparent;
-      }
-      .tool.icon {
-        min-width: 44px;
-        padding: 0;
-        font-size: 15px;
-      }
-      .tool.icon svg {
-        display: block;
-        margin: auto;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.6;
-        stroke-linecap: round;
-      }
-      #italic i {
-        font-family: Georgia, serif;
-      }
-
-      /* Formatting toolbar: its own row under the title bar. */
-      #format-bar {
-        flex-basis: 100%;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px;
-        padding-bottom: 4px;
-      }
-      #format-bar .group {
-        display: flex;
-        gap: 2px;
-      }
-      #format-bar .sep {
-        width: 1px;
-        height: 24px;
-        margin: 0 6px;
-        background: var(--hairline);
-      }
-      .visually-hidden {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-      }
-      label {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        color: var(--text-muted);
-      }
-      select {
-        background: var(--surface);
-        border: 1px solid var(--hairline);
-        border-radius: 4px;
-        padding: 0 6px;
-      }
-      button:focus-visible,
-      select:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
-      }
-
-      /* Table size picker, like Insert ▸ Table in Google Docs. */
-      .picker-wrap {
-        position: relative;
-      }
-      #picker {
-        position: absolute;
-        top: calc(100% + 4px);
-        right: 0;
-        padding: 10px;
-        background: var(--surface);
-        border-radius: 6px;
-        box-shadow: var(--menu-shadow);
-      }
-      #page-setup {
-        position: absolute;
-        top: calc(100% + 4px);
-        right: 0;
-        z-index: 4;
-        display: grid;
-        gap: 12px;
-        width: 300px;
-        padding: 12px 14px;
-        background: var(--surface);
-        border-radius: 6px;
-        box-shadow: var(--menu-shadow);
-      }
-      #page-setup fieldset {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px 16px;
-        margin: 0;
-        padding: 0;
-        border: 0;
-      }
-      #page-setup legend {
-        margin-bottom: 6px;
-        padding: 0;
-        color: var(--text-muted);
-      }
-      #page-setup .margins {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-      }
-      #page-setup .margins label {
-        justify-content: space-between;
-      }
-      #page-setup input[type="number"] {
-        width: 72px;
-        min-height: 36px;
-        padding: 0 6px;
-        font: inherit;
-        font-variant-numeric: tabular-nums;
-        color: var(--text);
-        border: 1px solid var(--hairline);
-        border-radius: 4px;
-      }
-      #page-setup input:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
-      }
-      #page-setup-error {
-        margin: 0;
-        color: #b3261e;
-      }
-      #margins-panel {
-        position: absolute;
-        top: calc(100% + 4px);
-        right: 0;
-        z-index: 4;
-        display: grid;
-        gap: 10px;
-        width: 260px;
-        padding: 12px 14px;
-        background: var(--surface);
-        border-radius: 6px;
-        box-shadow: var(--menu-shadow);
-      }
-      #margins-panel .hint {
-        margin: 4px 0 0;
-        color: var(--text-muted);
-      }
-      #margins-panel .panel-row {
-        justify-content: flex-start;
-      }
-      #picker[hidden],
-      #margins-panel[hidden],
-      #page-setup[hidden],
-      #spacing-panel[hidden] {
-        display: none;
-      }
-      #spacing-panel {
-        position: absolute;
-        top: calc(100% + 4px);
-        left: 0;
-        z-index: 1;
-        display: grid;
-        gap: 8px;
-        padding: 10px 12px;
-        background: var(--surface);
-        border-radius: 6px;
-        box-shadow: var(--menu-shadow);
-      }
-      /* Text colour / highlight: a letter or pen over a bar showing the current colour. */
-      .swatch-tool {
-        display: inline-flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 2px;
-      }
-      .swatch-tool .bar {
-        width: 18px;
-        height: 4px;
-        border-radius: 1px;
-        box-shadow: inset 0 0 0 1px rgb(40 48 64 / 0.25);
-      }
-      .swatch-tool svg {
-        margin: 0;
-      }
-      #color-panel,
-      #link-panel,
-      #link-bubble {
-        position: absolute;
-        z-index: 4;
-        padding: 10px 12px;
-        background: var(--surface);
-        border-radius: 6px;
-        box-shadow: var(--menu-shadow);
-      }
-      #color-panel[hidden],
-      #link-panel[hidden],
-      #link-bubble[hidden] {
-        display: none;
-      }
-      #link-panel {
-        top: calc(100% + 4px);
-        left: 0;
-        display: grid;
-        gap: 8px;
-        width: 320px;
-      }
-      #link-panel input {
-        flex: 1;
-        min-height: 36px;
-        padding: 0 8px;
-        font: inherit;
-        color: var(--text);
-        border: 1px solid var(--hairline);
-        border-radius: 4px;
-      }
-      #link-panel input:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
-      }
-      .panel-row {
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-      }
-      #swatches {
-        display: grid;
-        grid-template-columns: repeat(8, 28px);
-        gap: 4px;
-        margin-bottom: 8px;
-      }
-      #swatches button {
-        min-height: 0;
-        width: 28px;
-        height: 28px;
-        padding: 0;
-        border: 1px solid rgb(40 48 64 / 0.2);
-        border-radius: 50%;
-        cursor: pointer;
-      }
-      /* The current colour: a ring, so the state isn't carried by hue alone. */
-      #swatches button[aria-pressed="true"] {
-        box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
-      }
-      .text-button.primary {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #fff;
-      }
-      #link-bubble {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        max-width: 420px;
-        padding: 4px 4px 4px 12px;
-      }
-      #link-bubble a {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--accent);
-      }
-      #spacing-panel label {
-        justify-content: space-between;
-        gap: 16px;
-        white-space: nowrap;
-      }
-      #grid {
-        display: grid;
-        grid-template-columns: repeat(10, 24px);
-        gap: 2px;
-      }
-      #grid button {
-        min-height: 0;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        background: var(--surface);
-        border: 1px solid var(--hairline);
-        border-radius: 2px;
-        cursor: pointer;
-      }
-      #grid button.on {
-        background: var(--accent-soft);
-        border-color: var(--accent);
-      }
-      #grid button:focus-visible {
-        outline-offset: 0;
-      }
-      #size {
-        margin: 8px 0 0;
-        text-align: center;
-        font-variant-numeric: tabular-nums;
-      }
-
-      /* Right-click menu inside tables. */
-      #table-menu {
-        position: fixed;
-        z-index: 4;
-        min-width: 200px;
-        margin: 0;
-        padding: 4px;
-        list-style: none;
-        background: var(--surface);
-        border-radius: 6px;
-        box-shadow: var(--menu-shadow);
-      }
-      #table-menu[hidden] {
-        display: none;
-      }
-      #table-menu button {
-        width: 100%;
-        padding: 0 12px;
-        text-align: left;
-        background: transparent;
-        border: 0;
-        border-radius: 3px;
-        cursor: pointer;
-      }
-      #table-menu button:hover,
-      #table-menu button:focus-visible {
-        background: var(--accent-soft);
-        outline: none;
-      }
-      #table-menu hr {
-        margin: 4px 0;
-        border: 0;
-        border-top: 1px solid var(--hairline);
-      }
-
-      #pages {
-        display: flex;
-        flex-direction: column;
-        /* "safe": a page wider than the window starts at its left edge (scrollable) instead
-           of being centred off-screen. */
-        align-items: safe center;
-        gap: 16px;
-        padding: 16px;
-      }
-      .opendox-page {
-        box-shadow: var(--page-shadow);
-      }
-      /* Comments: cards positioned beside their text on wide windows. */
-      #comments {
-        position: absolute;
-        top: 0;
-        width: 272px;
-        z-index: 2;
-      }
-      #comments-empty {
-        display: none;
-      }
-      .comment {
-        position: absolute;
-        left: 0;
-        width: 100%;
-        box-sizing: border-box;
-        padding: 10px 12px;
-        background: var(--surface);
-        border-radius: 8px;
-        box-shadow: var(--page-shadow);
-        cursor: pointer;
-        transition: top 160ms cubic-bezier(0.2, 0, 0, 1);
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .comment {
-          transition: none;
-        }
-      }
-      /* The open card: ring and shadow, so it doesn't rest on the highlight colour alone. */
-      .comment[aria-current="true"] {
-        box-shadow: var(--menu-shadow);
-        outline: 2px solid var(--accent);
-        cursor: default;
-      }
-      .comment header {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        padding: 0;
-        background: none;
-        border: 0;
-        position: static;
-      }
-      .comment .who {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-weight: 600;
-      }
-      .comment time {
-        display: block;
-        color: var(--text-muted);
-        font-size: 12px;
-        font-variant-numeric: tabular-nums;
-      }
-      .comment p {
-        margin: 6px 0 0;
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-      .comment .reply {
-        margin-top: 8px;
-        padding-top: 8px;
-        border-top: 1px solid var(--hairline);
-      }
-      .comment textarea {
-        display: block;
-        width: 100%;
-        box-sizing: border-box;
-        min-height: 44px;
-        margin-top: 8px;
-        padding: 8px;
-        font: inherit;
-        color: var(--text);
-        border: 1px solid var(--hairline);
-        border-radius: 4px;
-        resize: vertical;
-      }
-      .comment textarea:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
-      }
-      .comment .panel-row {
-        margin-top: 8px;
-      }
-      .comment .text-button {
-        min-height: 44px;
-      }
-      .comment .tool.icon {
-        min-height: 44px;
-      }
-      /* Narrow windows: no room beside the page, so the cards stack in a drawer. */
-      @media (max-width: 1319px) {
-        #comments {
-          position: fixed;
-          top: auto;
-          bottom: 16px;
-          right: 16px;
-          left: auto !important;
-          max-height: 50vh;
-          overflow-y: auto;
-          display: grid;
-          gap: 8px;
-        }
-        #comments:empty,
-        #comments:not(:has(.comment)) {
-          display: none;
-        }
-        .comment {
-          position: static;
-        }
-      }
-      /* Document outline: left of the pages, below the header, only where it fits. */
-      #outline {
-        display: none;
-      }
-      @media (min-width: 1320px) {
-        #outline {
-          position: fixed;
-          top: calc(var(--header-height, 128px) + 16px);
-          left: 16px;
-          bottom: 16px;
-          display: block;
-          width: 220px;
-          overflow-y: auto;
-        }
-      }
-      #outline h2 {
-        margin: 0 0 8px;
-        padding-left: 8px;
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--text-muted);
-      }
-      #outline p {
-        margin: 0;
-        padding-left: 8px;
-        color: var(--text-muted);
-      }
-      #outline ol {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      #outline button {
-        display: block;
-        width: 100%;
-        min-height: 32px;
-        padding: 4px 8px;
-        overflow: hidden;
-        text-align: left;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        background: transparent;
-        border: 0;
-        border-radius: 4px;
-        cursor: pointer;
-      }
-      #outline button:hover {
-        background: var(--surface);
-      }
-      #outline button[aria-current="true"] {
-        color: var(--accent);
-        font-weight: 600;
-      }
-      /* Images: the bar under a selected image, its wrap menu, and the options panel. */
-      #image-bar {
-        position: fixed;
-        z-index: 4;
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        padding: 4px;
-        background: var(--surface);
-        border-radius: 8px;
-        box-shadow: var(--menu-shadow);
-      }
-      #image-bar[hidden],
-      #wrap-menu[hidden],
-      #image-panel[hidden],
-      #panel-body[hidden],
-      #panel-empty[hidden] {
-        display: none;
-      }
-      #image-bar .tool {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-      }
-      #image-bar .sep {
-        width: 1px;
-        height: 24px;
-        margin: 0 4px;
-        background: var(--hairline);
-      }
-      .wrap-wrap {
-        position: relative;
-      }
-      #image-bar svg,
-      #wrap-menu svg,
-      .wrap-choice svg {
-        flex: none;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.6;
-        stroke-linecap: round;
-      }
-      svg .fill {
-        fill: currentColor;
-        stroke: none;
-      }
-      svg .fill.soft {
-        opacity: 0.35;
-      }
-      #wrap-menu {
-        position: absolute;
-        top: calc(100% + 6px);
-        left: 0;
-        min-width: 220px;
-        margin: 0;
-        padding: 4px;
-        list-style: none;
-        background: var(--surface);
-        border-radius: 6px;
-        box-shadow: var(--menu-shadow);
-      }
-      #wrap-menu button {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        width: 100%;
-        padding: 0 10px;
-        text-align: left;
-        background: transparent;
-        border: 0;
-        border-radius: 3px;
-        cursor: pointer;
-      }
-      #wrap-menu button span {
-        flex: 1;
-      }
-      #wrap-menu button .check {
-        visibility: hidden;
-        stroke-width: 2;
-      }
-      #wrap-menu button[aria-checked="true"] {
-        background: var(--accent-soft);
-        font-weight: 600;
-      }
-      #wrap-menu button[aria-checked="true"] .check {
-        visibility: visible;
-      }
-      #wrap-menu button:hover,
-      #wrap-menu button:focus-visible {
-        background: var(--accent-soft);
-        outline: none;
-      }
-      #wrap-menu button:disabled {
-        color: var(--text-muted);
-        opacity: 0.6;
-        cursor: default;
-      }
-
-      #image-panel {
-        position: fixed;
-        z-index: 2;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: min(320px, 100vw);
-        overflow-y: auto;
-        background: var(--bar-bg);
-        border-left: 1px solid var(--hairline);
-        box-shadow: -2px 0 8px rgb(40 48 64 / 0.08);
-      }
-      body.panel-open #pages {
-        padding-right: 336px;
-      }
-      #image-panel > header {
-        position: sticky;
-        top: 0;
-        z-index: 1;
-        display: flex;
-        justify-content: space-between;
-        padding: 0 4px 0 16px;
-        border-bottom: 1px solid var(--hairline);
-      }
-      #image-panel h2 {
-        margin: 0;
-        font-size: 14px;
-        font-weight: 600;
-      }
-      #panel-empty {
-        margin: 16px;
-        color: var(--text-muted);
-      }
-      #image-panel details {
-        border-bottom: 1px solid var(--hairline);
-      }
-      #image-panel summary {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        min-height: 44px;
-        padding: 0 16px;
-        font-weight: 600;
-        cursor: pointer;
-        list-style: none;
-      }
-      #image-panel summary::-webkit-details-marker {
-        display: none;
-      }
-      #image-panel summary::before {
-        content: "";
-        width: 6px;
-        height: 6px;
-        border-right: 1.6px solid currentColor;
-        border-bottom: 1.6px solid currentColor;
-        transform: rotate(-45deg);
-        transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
-      }
-      #image-panel details[open] > summary::before {
-        transform: rotate(45deg);
-      }
-      @media (prefers-reduced-motion: reduce) {
-        #image-panel summary::before {
-          transition: none;
-        }
-      }
-      #image-panel summary:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: -2px;
-      }
-      .section {
-        display: grid;
-        gap: 10px;
-        padding: 4px 16px 16px;
-      }
-      .row {
-        display: flex;
-        align-items: flex-end;
-        gap: 8px;
-      }
-      .row > label {
-        flex: 1;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 2px;
-      }
-      .row .unit {
-        padding-bottom: 9px;
-      }
-      .section input[type="number"],
-      .section textarea {
-        min-height: 36px;
-        width: 100%;
-        padding: 4px 8px;
-        font: inherit;
-        font-variant-numeric: tabular-nums;
-        color: var(--text);
-        background: var(--surface);
-        border: 1px solid var(--hairline);
-        border-radius: 4px;
-      }
-      .section input:disabled {
-        color: var(--text-muted);
-        background: transparent;
-      }
-      .section textarea {
-        min-height: 72px;
-        resize: vertical;
-      }
-      .section input:focus-visible,
-      .section textarea:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 0;
-      }
-      .section .unit,
-      .section .note {
-        margin: 0;
-        color: var(--text-muted);
-      }
-      .check-row {
-        min-height: 44px;
-        color: var(--text);
-      }
-      #img-wraps {
-        display: grid;
-        gap: 2px;
-      }
-      .wrap-choice,
-      .recolor-choice {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-height: 44px;
-        padding: 0 10px;
-        text-align: left;
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: 4px;
-        cursor: pointer;
-      }
-      .wrap-choice:hover,
-      .recolor-choice:hover {
-        background: var(--surface);
-        border-color: var(--hairline);
-      }
-      .wrap-choice[aria-pressed="true"],
-      .recolor-choice[aria-pressed="true"] {
-        background: var(--accent-soft);
-        border-color: var(--accent);
-      }
-      .wrap-choice:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      #recolors {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 6px;
-      }
-      .recolor-choice .swatch {
-        flex: none;
-        width: 22px;
-        height: 22px;
-        border-radius: 3px;
-        box-shadow: inset 0 0 0 1px rgb(29 33 41 / 0.2);
-      }
-      .slider {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        gap: 2px 8px;
-        color: var(--text);
-      }
-      .slider input {
-        grid-column: 1 / -1;
-        width: 100%;
-        min-height: 32px;
-        accent-color: var(--accent);
-      }
-      .slider output {
-        font-variant-numeric: tabular-nums;
-        color: var(--text-muted);
-      }
-      .text-button {
-        justify-self: start;
-        min-height: 36px;
-        padding: 0 12px;
-        background: var(--surface);
-        border: 1px solid var(--hairline);
-        border-radius: 4px;
-        cursor: pointer;
-      }
-      .text-button:hover {
-        border-color: var(--text-muted);
-      }
-
-      #error {
-        margin: 16px;
-        color: #9b1c1c;
-      }
-    </style>
+    <title>openDox</title>
+    <script src="./theme.js"></script>
+    <link rel="preload" href="./fonts/golos-text/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/golos-text/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <header>
-      <h1>opendox demo</h1>
-      <dl id="stats" aria-live="polite">
-        <div><dt>Pages</dt><dd id="s-pages">–</dd></div>
-        <div><dt>Layout</dt><dd id="s-layout">–</dd></div>
-        <div><dt>Render</dt><dd id="s-render">–</dd></div>
-        <div><dt>Cell</dt><dd id="s-cell">–</dd></div>
-      </dl>
-      <div id="sync" hidden>
-        <dl class="stats">
-          <div><dt>Doc</dt><dd id="s-doc">–</dd></div>
-          <div><dt>Sync</dt><dd id="s-sync" aria-live="polite">–</dd></div>
-          <div><dt>Copy</dt><dd id="s-saved">–</dd></div>
-        </dl>
-        <ul id="people" aria-label="People on this document"></ul>
-      </div>
-      <div class="tools">
-        <div class="picker-wrap">
-          <button id="insert-table" class="tool" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker">
-            Insert table
+    <!-- Icons, drawn in Lucide's style (24 × 24, stroke 2, round caps). -->
+    <svg xmlns="http://www.w3.org/2000/svg" hidden>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></symbol>
+      <symbol id="i-bold" viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" /></symbol>
+      <symbol id="i-italic" viewBox="0 0 24 24"><path d="M19 4h-9" /><path d="M14 20H5" /><path d="M15 4 9 20" /></symbol>
+      <symbol id="i-underline" viewBox="0 0 24 24"><path d="M6 4v6a6 6 0 0 0 12 0V4" /><path d="M4 20h16" /></symbol>
+      <symbol id="i-strike" viewBox="0 0 24 24"><path d="M16 4H9a3 3 0 0 0-2.83 4" /><path d="M14 12a4 4 0 0 1 0 8H6" /><path d="M4 12h16" /></symbol>
+      <symbol id="i-letter" viewBox="0 0 24 24"><path d="m5 20 7-16 7 16" /><path d="M7.6 14h8.8" /></symbol>
+      <symbol id="i-highlighter" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3" /><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+      <symbol id="i-unlink" viewBox="0 0 24 24"><path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71" /><path d="M8 2v3" /><path d="M2 8h3" /><path d="M16 19v3" /><path d="M19 16h3" /></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a2.82 2.82 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" /></symbol>
+      <symbol id="i-comment" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v6" /><path d="M9 10h6" /></symbol>
+      <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M21 6H3" /><path d="M15 12H3" /><path d="M17 18H3" /></symbol>
+      <symbol id="i-align-center" viewBox="0 0 24 24"><path d="M21 6H3" /><path d="M17 12H7" /><path d="M19 18H5" /></symbol>
+      <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M21 6H3" /><path d="M21 12H9" /><path d="M21 18H7" /></symbol>
+      <symbol id="i-align-justify" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M3 12h18" /><path d="M3 18h18" /></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 6h.01" /><path d="M3 12h.01" /><path d="M3 18h.01" /><path d="M8 6h13" /><path d="M8 12h13" /><path d="M8 18h13" /></symbol>
+      <symbol id="i-list-ordered" viewBox="0 0 24 24"><path d="M10 6h11" /><path d="M10 12h11" /><path d="M10 18h11" /><path d="M4 6h1v4" /><path d="M4 10h2" /><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" /></symbol>
+      <symbol id="i-list-todo" viewBox="0 0 24 24"><rect x="3" y="5" width="6" height="6" rx="1" /><path d="m3 17 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></symbol>
+      <symbol id="i-outdent" viewBox="0 0 24 24"><path d="M21 6H11" /><path d="M21 12H11" /><path d="M21 18H11" /><path d="m7 8-4 4 4 4" /></symbol>
+      <symbol id="i-indent" viewBox="0 0 24 24"><path d="M21 6H11" /><path d="M21 12H11" /><path d="M21 18H11" /><path d="m3 8 4 4-4 4" /></symbol>
+      <symbol id="i-spacing" viewBox="0 0 24 24"><path d="m3 7 3-3 3 3" /><path d="m3 17 3 3 3-3" /><path d="M6 4v16" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></symbol>
+      <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18" /><path d="M3 15h18" /><path d="M12 3v18" /></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21" /></symbol>
+      <symbol id="i-footnote" viewBox="0 0 24 24"><path d="m4 19 8-8" /><path d="m12 19-8-8" /><path d="M20 12h-4c0-1.5.44-2 1.5-2.5S20 8.33 20 7c0-.47-.17-.93-.48-1.29a2.1 2.1 0 0 0-2.62-.44c-.42.24-.74.61-.9 1.06" /></symbol>
+      <symbol id="i-margins" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M4 7h16" /><path d="M4 17h16" /></symbol>
+      <symbol id="i-page-setup" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><rect x="7" y="7" width="10" height="10" rx="1" /></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></symbol>
+      <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+      <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></symbol>
+      <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 8v4" /><path d="M12 16h.01" /></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7" /><path d="M10 4H3" /><path d="M21 12h-9" /><path d="M8 12H3" /><path d="M21 20h-5" /><path d="M12 20H3" /><path d="M14 2v4" /><path d="M8 10v4" /><path d="M16 18v4" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
+      <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></symbol>
+      <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /></symbol>
+      <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m4.9 4.9 14.2 14.2" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+      <symbol id="i-rows-above" viewBox="0 0 24 24"><rect x="3" y="12" width="18" height="9" rx="2" /><path d="M12 3v6" /><path d="M9 6h6" /></symbol>
+      <symbol id="i-rows-below" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="9" rx="2" /><path d="M12 15v6" /><path d="M9 18h6" /></symbol>
+      <symbol id="i-cols-left" viewBox="0 0 24 24"><rect x="12" y="3" width="9" height="18" rx="2" /><path d="M3 12h6" /><path d="M6 9v6" /></symbol>
+      <symbol id="i-cols-right" viewBox="0 0 24 24"><rect x="3" y="3" width="9" height="18" rx="2" /><path d="M15 12h6" /><path d="M18 9v6" /></symbol>
+    </svg>
+
+    <header class="app-header">
+      <div class="app-bar">
+        <span class="brand-name">open<span class="brand-accent">Dox</span></span>
+        <span class="bar-divider" aria-hidden="true"></span>
+        <h1 class="doc-title" id="s-doc" data-i18n="doc.untitled">Без наслов</h1>
+        <div class="app-bar-end">
+          <dl id="stats" class="stats" aria-live="polite" hidden>
+            <div><dt>Pages</dt><dd id="s-pages">–</dd></div>
+            <div><dt>Layout</dt><dd id="s-layout">–</dd></div>
+            <div><dt>Render</dt><dd id="s-render">–</dd></div>
+            <div><dt>Cell</dt><dd id="s-cell">–</dd></div>
+          </dl>
+          <span id="s-saved" class="saved" aria-live="polite" hidden></span>
+          <div id="sync" hidden>
+            <span id="s-sync" class="badge" aria-live="polite"></span>
+            <ul id="people" class="people" data-i18n-aria-label="people.label" aria-label="Луѓе на документот"></ul>
+          </div>
+          <button id="theme-toggle" class="tb" type="button" aria-pressed="false" data-i18n-aria-label="theme.dark" aria-label="Темен режим">
+            <svg class="icon theme-moon" aria-hidden="true"><use href="#i-moon" /></svg>
+            <svg class="icon theme-sun" aria-hidden="true"><use href="#i-sun" /></svg>
           </button>
-          <div id="picker" role="dialog" aria-label="Choose table size" hidden>
-            <div id="grid"></div>
-            <p id="size" aria-live="polite">1 × 1</p>
-          </div>
-        </div>
-        <button id="insert-image" class="tool">Insert image</button>
-        <div class="picker-wrap">
-          <button id="margins-trigger" class="tool" aria-haspopup="dialog" aria-expanded="false" aria-controls="margins-panel">Header &amp; footer</button>
-          <div id="margins-panel" role="dialog" aria-label="Header and footer" hidden>
-            <label><input id="has-header" type="checkbox" /> Header on every page</label>
-            <label><input id="has-footer" type="checkbox" /> Footer on every page</label>
-            <button id="add-page-numbers" class="text-button" type="button">Add page numbers</button>
-            <p class="hint" id="field-hint">Put the cursor in the header or footer to insert:</p>
-            <div class="panel-row">
-              <button id="insert-page-number" class="text-button" type="button">Page number</button>
-              <button id="insert-page-count" class="text-button" type="button">Page count</button>
-            </div>
-          </div>
-        </div>
-        <div class="picker-wrap">
-          <button id="page-setup-trigger" class="tool" aria-haspopup="dialog" aria-expanded="false" aria-controls="page-setup">Page setup</button>
-          <form id="page-setup" role="dialog" aria-label="Page setup" hidden>
-            <label>Paper size
-              <select id="paper">
-                <option value="612x792">Letter (8.5 × 11 in)</option>
-                <option value="612x1008">Legal (8.5 × 14 in)</option>
-                <option value="792x1224">Tabloid (11 × 17 in)</option>
-                <option value="595.28x841.89">A4 (21 × 29.7 cm)</option>
-                <option value="419.53x595.28">A5 (14.8 × 21 cm)</option>
-              </select>
-            </label>
-            <fieldset>
-              <legend>Orientation</legend>
-              <label><input type="radio" name="orientation" value="portrait" checked /> Portrait</label>
-              <label><input type="radio" name="orientation" value="landscape" /> Landscape</label>
-            </fieldset>
-            <fieldset class="margins">
-              <legend>Margins (inches)</legend>
-              <label>Top <input id="margin-top" type="number" min="0" step="0.05" /></label>
-              <label>Bottom <input id="margin-bottom" type="number" min="0" step="0.05" /></label>
-              <label>Left <input id="margin-left" type="number" min="0" step="0.05" /></label>
-              <label>Right <input id="margin-right" type="number" min="0" step="0.05" /></label>
-            </fieldset>
-            <p id="page-setup-error" role="alert" hidden></p>
-            <div class="panel-row">
-              <button id="page-setup-cancel" class="text-button" type="button">Cancel</button>
-              <button class="text-button primary" type="submit">OK</button>
-            </div>
-          </form>
-        </div>
-        <input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden />
-        <button id="export-pdf" class="tool">Download PDF</button>
-        <button id="export-docx" class="tool">Download .docx</button>
-        <label>
-          Zoom
-          <select id="zoom">
+          <select id="zoom" data-i18n-aria-label="zoom.label" aria-label="Зум">
             <option value="0.75">75%</option>
             <option value="1" selected>100%</option>
             <option value="1.5">150%</option>
             <option value="2">200%</option>
           </select>
-        </label>
+          <div class="anchor">
+            <button id="download-trigger" class="btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="download-menu">
+              <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+              <span data-i18n="download">Преземи</span>
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+            </button>
+            <div id="download-menu" class="menu-list popover-right" role="menu" data-i18n-aria-label="download" aria-label="Преземи" hidden>
+              <button id="export-pdf" class="menu-item" type="button" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#i-file-text" /></svg><span data-i18n="download.pdf">PDF</span>
+              </button>
+              <button id="export-docx" class="menu-item" type="button" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#i-file-text" /></svg><span data-i18n="download.docx">Word</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
-      <div id="format-bar" role="toolbar" aria-label="Formatting">
-        <button id="undo" class="tool" title="Undo (Ctrl+Z)">Undo</button>
-        <button id="redo" class="tool" title="Redo (Ctrl+Y)">Redo</button>
+
+      <div id="format-bar" class="toolbar" role="toolbar" data-i18n-aria-label="toolbar.label" aria-label="Форматирање">
+        <div class="group">
+          <button id="undo" class="tb" type="button" data-i18n-aria-label="undo" aria-label="Врати"><svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg></button>
+          <button id="redo" class="tb" type="button" data-i18n-aria-label="redo" aria-label="Повтори"><svg class="icon" aria-hidden="true"><use href="#i-redo" /></svg></button>
+        </div>
         <span class="sep" aria-hidden="true"></span>
-        <label>
-          <span class="visually-hidden">Paragraph style</span>
-          <select id="para-style" title="Paragraph style (Ctrl+Alt+0–6)">
-            <option value="normal">Normal text</option>
-            <option value="title">Title</option>
-            <option value="subtitle">Subtitle</option>
-            <option value="h1">Heading 1</option>
-            <option value="h2">Heading 2</option>
-            <option value="h3">Heading 3</option>
-            <option value="h4">Heading 4</option>
-            <option value="h5">Heading 5</option>
-            <option value="h6">Heading 6</option>
+        <div class="group">
+          <select id="para-style" data-i18n-aria-label="style.label" aria-label="Стил на пасус">
+            <option value="normal" data-i18n="style.normal">Нормален текст</option>
+            <option value="title" data-i18n="style.title">Главен наслов</option>
+            <option value="subtitle" data-i18n="style.subtitle">Поднаслов</option>
+            <option value="h1" data-i18n="style.h1">Наслов 1</option>
+            <option value="h2" data-i18n="style.h2">Наслов 2</option>
+            <option value="h3" data-i18n="style.h3">Наслов 3</option>
+            <option value="h4" data-i18n="style.h4">Наслов 4</option>
+            <option value="h5" data-i18n="style.h5">Наслов 5</option>
+            <option value="h6" data-i18n="style.h6">Наслов 6</option>
           </select>
-        </label>
-        <label>
-          <span class="visually-hidden">Font</span>
-          <select id="font">
+          <select id="font" data-i18n-aria-label="font.label" aria-label="Фонт">
             <option value="">Noto Sans</option>
             <option value="Noto Serif">Noto Serif</option>
           </select>
-        </label>
-        <label>
-          <span class="visually-hidden">Font size</span>
-          <select id="font-size">
+          <select id="font-size" data-i18n-aria-label="size.label" aria-label="Големина на фонт">
             <option>8</option><option>9</option><option>10</option><option>11</option>
             <option>12</option><option>14</option><option>18</option><option>24</option>
             <option>30</option><option>36</option>
           </select>
-        </label>
-        <button id="bold" class="tool icon" aria-pressed="false" aria-label="Bold" title="Bold (Ctrl+B)"><b>B</b></button>
-        <button id="italic" class="tool icon" aria-pressed="false" aria-label="Italic" title="Italic (Ctrl+I)"><i>I</i></button>
-        <button id="underline" class="tool icon" aria-pressed="false" aria-label="Underline" title="Underline (Ctrl+U)"><u>U</u></button>
-        <button id="strike" class="tool icon" aria-pressed="false" aria-label="Strikethrough" title="Strikethrough (Alt+Shift+5)"><s>S</s></button>
-        <div class="picker-wrap">
-          <!-- The bar under the letter shows the colour; the label names it for screen readers. -->
-          <button id="color-trigger" class="tool icon swatch-tool" data-target="color" aria-haspopup="dialog" aria-expanded="false" aria-controls="color-panel" aria-label="Text colour" title="Text colour">
-            <span aria-hidden="true">A</span><span class="bar" id="color-bar"></span>
-          </button>
         </div>
-        <div class="picker-wrap">
-          <button id="highlight-trigger" class="tool icon swatch-tool" data-target="highlight" aria-haspopup="dialog" aria-expanded="false" aria-controls="color-panel" aria-label="Highlight colour" title="Highlight colour">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M5 13.5 12.5 6l2.5 2.5L7.5 16H5zM11 7.5l2.5 2.5" /></svg>
-            <span class="bar" id="highlight-bar"></span>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group">
+          <button id="bold" class="tb" type="button" aria-pressed="false" data-i18n-aria-label="bold" aria-label="Задебелено"><svg class="icon" aria-hidden="true"><use href="#i-bold" /></svg></button>
+          <button id="italic" class="tb" type="button" aria-pressed="false" data-i18n-aria-label="italic" aria-label="Закосено"><svg class="icon" aria-hidden="true"><use href="#i-italic" /></svg></button>
+          <button id="underline" class="tb" type="button" aria-pressed="false" data-i18n-aria-label="underline" aria-label="Подвлечено"><svg class="icon" aria-hidden="true"><use href="#i-underline" /></svg></button>
+          <button id="strike" class="tb" type="button" aria-pressed="false" data-i18n-aria-label="strike" aria-label="Прецртано"><svg class="icon" aria-hidden="true"><use href="#i-strike" /></svg></button>
+          <!-- The bar under the icon shows the colour; the label names the control. -->
+          <button id="color-trigger" class="tb swatch-tool" type="button" data-target="color" aria-haspopup="dialog" aria-expanded="false" aria-controls="color-panel" data-i18n-aria-label="color.text" aria-label="Боја на текст">
+            <svg class="icon" aria-hidden="true"><use href="#i-letter" /></svg><span class="bar" id="color-bar"></span>
           </button>
-        </div>
-        <div id="color-panel" role="dialog" aria-label="Colour" hidden>
-          <div id="swatches" role="group" aria-label="Colours"></div>
-          <div class="panel-row">
-            <button id="color-none" class="text-button" type="button">None</button>
-            <label class="text-button">Custom<input id="color-custom" type="color" class="visually-hidden" /></label>
+          <button id="highlight-trigger" class="tb swatch-tool" type="button" data-target="highlight" aria-haspopup="dialog" aria-expanded="false" aria-controls="color-panel" data-i18n-aria-label="color.highlight" aria-label="Боја на истакнување">
+            <svg class="icon" aria-hidden="true"><use href="#i-highlighter" /></svg><span class="bar" id="highlight-bar"></span>
+          </button>
+          <div class="anchor">
+            <button id="link-trigger" class="tb" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="link-panel" data-i18n-aria-label="link.insert" aria-label="Вметни врска"><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg></button>
+            <form id="link-panel" class="popover" role="dialog" data-i18n-aria-label="link" aria-label="Врска" hidden>
+              <div class="row">
+                <input id="link-url" class="field" type="text" inputmode="url" autocomplete="off" spellcheck="false" data-i18n-aria-label="link" aria-label="Врска" />
+                <button id="link-apply" class="btn-primary" type="submit" data-i18n="link.apply">Примени</button>
+              </div>
+              <div class="popover-actions">
+                <button id="link-remove" class="btn-secondary" type="button">
+                  <svg class="icon" aria-hidden="true"><use href="#i-unlink" /></svg><span data-i18n="link.remove">Отстрани врска</span>
+                </button>
+              </div>
+            </form>
           </div>
+          <button id="comment-trigger" class="tb" type="button" data-i18n-aria-label="comment.add" aria-label="Коментирај"><svg class="icon" aria-hidden="true"><use href="#i-comment" /></svg></button>
         </div>
-        <button id="comment-trigger" class="tool icon" aria-label="Add comment" title="Add comment (Ctrl+Alt+M)">
-          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 4h12v9H9l-4 3v-3H4zM10 6.5v4M8 8.5h4" /></svg>
-        </button>
-        <div class="picker-wrap">
-          <button id="link-trigger" class="tool icon" aria-haspopup="dialog" aria-expanded="false" aria-controls="link-panel" aria-label="Insert link" title="Insert link (Ctrl+K)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-3 3a3 3 0 0 0 4.2 4.2l1-1" /></svg>
-          </button>
-          <form id="link-panel" role="dialog" aria-label="Link" hidden>
-            <label>Link <input id="link-url" type="text" inputmode="url" placeholder="Paste or type a link" autocomplete="off" spellcheck="false" /></label>
-            <div class="panel-row">
-              <button id="link-remove" class="text-button" type="button">Remove</button>
-              <button id="link-apply" class="text-button primary" type="submit">Apply</button>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" role="group" data-i18n-aria-label="align.label" aria-label="Порамнување">
+          <button class="tb" type="button" data-align="left" aria-pressed="false" data-i18n-aria-label="align.left" aria-label="Лево"><svg class="icon" aria-hidden="true"><use href="#i-align-left" /></svg></button>
+          <button class="tb" type="button" data-align="center" aria-pressed="false" data-i18n-aria-label="align.center" aria-label="Центрирано"><svg class="icon" aria-hidden="true"><use href="#i-align-center" /></svg></button>
+          <button class="tb" type="button" data-align="right" aria-pressed="false" data-i18n-aria-label="align.right" aria-label="Десно"><svg class="icon" aria-hidden="true"><use href="#i-align-right" /></svg></button>
+          <button class="tb" type="button" data-align="justify" aria-pressed="false" data-i18n-aria-label="align.justify" aria-label="Двострано"><svg class="icon" aria-hidden="true"><use href="#i-align-justify" /></svg></button>
+        </div>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" role="group" data-i18n-aria-label="lists.label" aria-label="Листи">
+          <button class="tb" type="button" data-list="bullet" aria-pressed="false" data-i18n-aria-label="list.bullet" aria-label="Листа со точки"><svg class="icon" aria-hidden="true"><use href="#i-list" /></svg></button>
+          <button class="tb" type="button" data-list="number" aria-pressed="false" data-i18n-aria-label="list.number" aria-label="Нумерирана листа"><svg class="icon" aria-hidden="true"><use href="#i-list-ordered" /></svg></button>
+          <button class="tb" type="button" data-list="check" aria-pressed="false" data-i18n-aria-label="list.check" aria-label="Листа за проверка"><svg class="icon" aria-hidden="true"><use href="#i-list-todo" /></svg></button>
+          <button id="outdent" class="tb" type="button" data-i18n-aria-label="indent.less" aria-label="Намали вовлекување"><svg class="icon" aria-hidden="true"><use href="#i-outdent" /></svg></button>
+          <button id="indent" class="tb" type="button" data-i18n-aria-label="indent.more" aria-label="Зголеми вовлекување"><svg class="icon" aria-hidden="true"><use href="#i-indent" /></svg></button>
+          <!-- One button for all spacing, so the bar stays one row. -->
+          <div class="anchor">
+            <button id="spacing-trigger" class="tb" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="spacing-panel" data-i18n-aria-label="spacing" aria-label="Проред"><svg class="icon" aria-hidden="true"><use href="#i-spacing" /></svg></button>
+            <div id="spacing-panel" class="popover" role="dialog" data-i18n-aria-label="spacing" aria-label="Проред" hidden>
+              <label><span data-i18n="spacing.line">Проред</span>
+                <select id="line-spacing">
+                  <option value="1" data-i18n="spacing.single">Единечен</option>
+                  <option value="1.15">1,15</option>
+                  <option value="1.5">1,5</option>
+                  <option value="2" data-i18n="spacing.double">Двоен</option>
+                </select>
+              </label>
+              <label><span data-i18n="spacing.before">Простор пред</span>
+                <select id="space-before">
+                  <option value="0">0 pt</option><option value="6">6 pt</option>
+                  <option value="12">12 pt</option><option value="24">24 pt</option>
+                </select>
+              </label>
+              <label><span data-i18n="spacing.after">Простор по</span>
+                <select id="space-after">
+                  <option value="0">0 pt</option><option value="6">6 pt</option>
+                  <option value="12">12 pt</option><option value="24">24 pt</option>
+                </select>
+              </label>
             </div>
-          </form>
-        </div>
-        <span class="sep" aria-hidden="true"></span>
-        <div class="group" role="group" aria-label="Alignment">
-          <button class="tool icon" data-align="left" aria-pressed="false" aria-label="Align left" title="Align left (Ctrl+Shift+L)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14M3 8h9M3 12h14M3 16h9" /></svg>
-          </button>
-          <button class="tool icon" data-align="center" aria-pressed="false" aria-label="Centre" title="Centre (Ctrl+Shift+E)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14M5.5 8h9M3 12h14M5.5 16h9" /></svg>
-          </button>
-          <button class="tool icon" data-align="right" aria-pressed="false" aria-label="Align right" title="Align right (Ctrl+Shift+R)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14M8 8h9M3 12h14M8 16h9" /></svg>
-          </button>
-          <button class="tool icon" data-align="justify" aria-pressed="false" aria-label="Justify" title="Justify (Ctrl+Shift+J)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14M3 8h14M3 12h14M3 16h14" /></svg>
-          </button>
-        </div>
-        <span class="sep" aria-hidden="true"></span>
-        <div class="group" role="group" aria-label="Lists">
-          <button class="tool icon" data-list="bullet" aria-pressed="false" aria-label="Bulleted list" title="Bulleted list (Ctrl+Shift+8)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9" /><circle cx="4" cy="5" r="1.3" class="fill" /><circle cx="4" cy="10" r="1.3" class="fill" /><circle cx="4" cy="15" r="1.3" class="fill" /></svg>
-          </button>
-          <button class="tool icon" data-list="number" aria-pressed="false" aria-label="Numbered list" title="Numbered list (Ctrl+Shift+7)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9M3.2 3.6 4.4 3v4M3 12.2c.3-.8 2.2-.9 2.1.3-.1.7-2 1.4-2.1 2.5h2.2" /></svg>
-          </button>
-          <button class="tool icon" data-list="check" aria-pressed="false" aria-label="Checklist" title="Checklist (Ctrl+Shift+9)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M9 6h8M9 14h8M2.5 3.5h4v4h-4zM2.5 11.5h4v4h-4zM3.3 13.4l1 1 1.6-1.9" /></svg>
-          </button>
-          <button id="outdent" class="tool icon" aria-label="Decrease indent" title="Decrease indent (Ctrl+[)">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14M9 8h8M9 12h8M3 16h14M6 7.5 3.5 10 6 12.5" /></svg>
-          </button>
-          <button id="indent" class="tool icon" aria-label="Increase indent" title="Increase indent (Ctrl+])">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 4h14M9 8h8M9 12h8M3 16h14M3.5 7.5 6 10l-2.5 2.5" /></svg>
-          </button>
-        </div>
-        <span class="sep" aria-hidden="true"></span>
-        <!-- One button for all spacing, as in Google Docs, so the bar fits one row. -->
-        <div class="picker-wrap">
-          <button id="spacing-trigger" class="tool icon" aria-haspopup="dialog" aria-expanded="false" aria-controls="spacing-panel" aria-label="Line and paragraph spacing" title="Line and paragraph spacing">
-            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M9 4h8M9 8h8M9 12h8M9 16h8M4.5 3.5v13M2.5 5.5l2-2 2 2M2.5 14.5l2 2 2-2" /></svg>
-          </button>
-          <div id="spacing-panel" role="dialog" aria-label="Line and paragraph spacing" hidden>
-            <label>
-              Line spacing
-              <select id="line-spacing">
-                <option value="1">Single</option>
-                <option value="1.15">1.15</option>
-                <option value="1.5">1.5</option>
-                <option value="2">Double</option>
-              </select>
-            </label>
-            <label>
-              Space before
-              <select id="space-before">
-                <option value="0">0 pt</option><option value="6">6 pt</option>
-                <option value="12">12 pt</option><option value="24">24 pt</option>
-              </select>
-            </label>
-            <label>
-              Space after
-              <select id="space-after">
-                <option value="0">0 pt</option><option value="6">6 pt</option>
-                <option value="12">12 pt</option><option value="24">24 pt</option>
-              </select>
-            </label>
           </div>
+        </div>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" role="group" data-i18n-aria-label="insert.label" aria-label="Вметни">
+          <div class="anchor">
+            <button id="insert-table" class="tb" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker" data-i18n-aria-label="table.insert" aria-label="Вметни табела"><svg class="icon" aria-hidden="true"><use href="#i-table" /></svg></button>
+            <div id="picker" class="popover" role="dialog" data-i18n-aria-label="table.size" aria-label="Големина на табела" hidden>
+              <div id="grid"></div>
+              <p id="size" aria-live="polite">1 × 1</p>
+            </div>
+          </div>
+          <button id="insert-image" class="tb" type="button" data-i18n-aria-label="image.insert" aria-label="Вметни слика"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg></button>
+          <input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden />
+          <button id="insert-footnote" class="tb" type="button" data-i18n-aria-label="footnote.insert" aria-label="Вметни фуснота"><svg class="icon" aria-hidden="true"><use href="#i-footnote" /></svg></button>
+        </div>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" role="group" data-i18n-aria-label="page.label" aria-label="Страница">
+          <div class="anchor">
+            <button id="margins-trigger" class="tb" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="margins-panel" data-i18n-aria-label="margins" aria-label="Заглавие и подножје"><svg class="icon" aria-hidden="true"><use href="#i-margins" /></svg></button>
+            <div id="margins-panel" class="popover popover-right" role="dialog" data-i18n-aria-label="margins" aria-label="Заглавие и подножје" hidden>
+              <label class="menu-item check"><input id="has-header" type="checkbox" /><span data-i18n="margins.header">Заглавие</span></label>
+              <label class="menu-item check"><input id="has-footer" type="checkbox" /><span data-i18n="margins.footer">Подножје</span></label>
+              <div class="menu-sep" role="separator"></div>
+              <button id="add-page-numbers" class="menu-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-list-ordered" /></svg><span data-i18n="margins.numbers">Броеви на страници</span></button>
+              <button id="insert-page-number" class="menu-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg><span data-i18n="margins.pageNumber">Број на страница</span></button>
+              <button id="insert-page-count" class="menu-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg><span data-i18n="margins.pageCount">Вкупно страници</span></button>
+            </div>
+          </div>
+          <button id="page-setup-trigger" class="tb" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="page-setup" data-i18n-aria-label="setup" aria-label="Поставување на страница"><svg class="icon" aria-hidden="true"><use href="#i-page-setup" /></svg></button>
+        </div>
+      </div>
+
+      <!-- Text colour and highlight share one panel, placed under whichever button opened it. -->
+      <div id="color-panel" class="popover" role="dialog" data-i18n-aria-label="color.panel" aria-label="Боја" hidden>
+        <div id="swatches" role="group" data-i18n-aria-label="color.swatches" aria-label="Бои"></div>
+        <div class="popover-actions">
+          <button id="color-none" class="btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-ban" /></svg><span></span></button>
+          <label class="btn-secondary swatch-custom"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg><span data-i18n="color.custom">Друга боја</span><input id="color-custom" type="color" class="visually-hidden" /></label>
         </div>
       </div>
     </header>
-    <main id="pages" aria-label="Document pages"></main>
-    <!-- Titles and headings, as in Google Docs' document outline. Shown when there's room. -->
-    <!-- Comment cards beside the text they're about (a drawer when the window is narrow). -->
-    <aside id="comments" aria-label="Comments">
-      <p id="comments-empty">Select text and press Ctrl+Alt+M to comment.</p>
-    </aside>
+
+    <div class="panel-edge" aria-hidden="true"></div>
+    <main id="pages" data-i18n-aria-label="app.title" aria-label="Документ"></main>
+
+    <!-- The outline: titles and headings, in the sidebar where there's room. -->
     <nav id="outline" aria-labelledby="outline-title">
-      <h2 id="outline-title">Outline</h2>
-      <p id="outline-empty">Headings you add to the document appear here.</p>
+      <h2 id="outline-title" class="section-label" data-i18n="outline">Содржина</h2>
       <ol id="outline-list"></ol>
     </nav>
-    <!-- Shown under a link while the caret is in it, as in Google Docs. -->
-    <div id="link-bubble" role="dialog" aria-label="Link" hidden>
+
+    <!-- Comment cards beside the text they're about (a drawer when the window is narrow). -->
+    <aside id="comments" data-i18n-aria-label="comments" aria-label="Коментари"></aside>
+
+    <!-- Under a link while the caret is in it. -->
+    <div id="link-bubble" class="popover" role="dialog" data-i18n-aria-label="link" aria-label="Врска" hidden>
       <a id="bubble-url" target="_blank" rel="noopener noreferrer"></a>
-      <button id="bubble-edit" class="text-button" type="button">Edit</button>
-      <button id="bubble-remove" class="text-button" type="button">Remove</button>
+      <button id="bubble-edit" class="tb" type="button" data-i18n-aria-label="edit" aria-label="Уреди"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></button>
+      <button id="bubble-remove" class="tb" type="button" data-i18n-aria-label="link.remove" aria-label="Отстрани врска"><svg class="icon" aria-hidden="true"><use href="#i-unlink" /></svg></button>
     </div>
-    <ul id="table-menu" role="menu" aria-label="Table" hidden>
-      <li role="none"><button role="menuitem" data-cmd="insertRowAbove">Insert row above</button></li>
-      <li role="none"><button role="menuitem" data-cmd="insertRowBelow">Insert row below</button></li>
-      <li role="none"><button role="menuitem" data-cmd="insertColumnLeft">Insert column left</button></li>
-      <li role="none"><button role="menuitem" data-cmd="insertColumnRight">Insert column right</button></li>
-      <li role="separator"><hr /></li>
-      <li role="none"><button role="menuitem" data-cmd="deleteRow">Delete row</button></li>
-      <li role="none"><button role="menuitem" data-cmd="deleteColumn">Delete column</button></li>
-      <li role="none"><button role="menuitem" data-cmd="deleteTable">Delete table</button></li>
+
+    <ul id="table-menu" class="menu-list" role="menu" data-i18n-aria-label="table.menu" aria-label="Табела" hidden>
+      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertRowAbove"><svg class="icon" aria-hidden="true"><use href="#i-rows-above" /></svg><span data-i18n="table.rowAbove">Вметни ред над</span></button></li>
+      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertRowBelow"><svg class="icon" aria-hidden="true"><use href="#i-rows-below" /></svg><span data-i18n="table.rowBelow">Вметни ред под</span></button></li>
+      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertColumnLeft"><svg class="icon" aria-hidden="true"><use href="#i-cols-left" /></svg><span data-i18n="table.colLeft">Вметни колона лево</span></button></li>
+      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertColumnRight"><svg class="icon" aria-hidden="true"><use href="#i-cols-right" /></svg><span data-i18n="table.colRight">Вметни колона десно</span></button></li>
+      <li role="separator" class="menu-sep"></li>
+      <li role="none"><button class="menu-item menu-item--danger" type="button" role="menuitem" data-cmd="deleteRow"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg><span data-i18n="table.deleteRow">Избриши ред</span></button></li>
+      <li role="none"><button class="menu-item menu-item--danger" type="button" role="menuitem" data-cmd="deleteColumn"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg><span data-i18n="table.deleteCol">Избриши колона</span></button></li>
+      <li role="none"><button class="menu-item menu-item--danger" type="button" role="menuitem" data-cmd="deleteTable"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg><span data-i18n="table.delete">Избриши табела</span></button></li>
     </ul>
-    <div id="image-bar" role="toolbar" aria-label="Image" hidden>
-      <div class="wrap-wrap">
-        <button id="wrap-trigger" class="tool" aria-haspopup="menu" aria-expanded="false" aria-controls="wrap-menu" title="Text wrapping">
-          <span class="current"></span>
-          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M6 8l4 4 4-4" /></svg>
+
+    <div id="image-bar" role="toolbar" data-i18n-aria-label="image" aria-label="Слика" hidden>
+      <div class="anchor">
+        <button id="wrap-trigger" class="tb" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="wrap-menu">
+          <span class="current"></span><svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-down" /></svg>
         </button>
-        <ul id="wrap-menu" role="menu" aria-label="Text wrapping" hidden></ul>
+        <ul id="wrap-menu" class="menu-list" role="menu" data-i18n-aria-label="image.wrap" aria-label="Обвивање текст" hidden></ul>
       </div>
       <span class="sep" aria-hidden="true"></span>
-      <button id="image-options" class="tool" aria-expanded="false" aria-controls="image-panel">Image options</button>
-      <button id="image-delete" class="tool" title="Delete (Del)">Delete</button>
+      <button id="image-options" class="tb" type="button" aria-expanded="false" aria-controls="image-panel" data-i18n-aria-label="image.options" aria-label="Опции за слика"><svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg></button>
+      <button id="image-delete" class="tb" type="button" data-i18n-aria-label="delete" aria-label="Избриши"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg></button>
     </div>
-    <aside id="image-panel" aria-label="Image options" hidden>
+
+    <aside id="image-panel" data-i18n-aria-label="image.options" aria-label="Опции за слика" hidden>
       <header>
-        <h2>Image options</h2>
-        <button id="panel-close" class="tool icon" aria-label="Close image options">
-          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
-        </button>
+        <h2 class="panel-title" data-i18n="image.options">Опции за слика</h2>
+        <button id="panel-close" class="modal-close" type="button" data-i18n-aria-label="close" aria-label="Затвори"><svg class="icon" aria-hidden="true"><use href="#i-x" /></svg></button>
       </header>
-      <p id="panel-empty">Select an image to change it.</p>
+      <div id="panel-empty" class="empty"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg></div>
       <div id="panel-body">
         <details open>
-          <summary>Size &amp; rotation</summary>
+          <summary data-i18n="image.sizeRotation">Големина и ротација</summary>
           <div class="section">
             <div class="row">
-              <label class="field-label">Width <input id="img-width" type="number" min="0.05" step="0.05" /></label>
-              <label class="field-label">Height <input id="img-height" type="number" min="0.05" step="0.05" /></label>
+              <label><span class="field-label" data-i18n="image.width">Ширина</span><input id="img-width" class="field num" type="number" min="0.05" step="0.05" /></label>
+              <label><span class="field-label" data-i18n="image.height">Висина</span><input id="img-height" class="field num" type="number" min="0.05" step="0.05" /></label>
               <span class="unit">in</span>
             </div>
-            <label class="check-row"><input id="img-lock" type="checkbox" checked /> Lock aspect ratio</label>
+            <label class="check"><input id="img-lock" type="checkbox" checked /><span data-i18n="image.lock">Заклучи пропорции</span></label>
             <div class="row">
-              <label class="field-label">Scale <input id="img-scale" type="number" min="1" step="5" /></label>
-              <span class="unit">% of original</span>
+              <label><span class="field-label" data-i18n="image.scale">Размер</span><input id="img-scale" class="field num" type="number" min="1" step="5" /></label>
+              <span class="unit">%</span>
             </div>
-            <button id="img-reset-size" class="text-button" type="button">Original size</button>
+            <button id="img-reset-size" class="btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-maximize" /></svg><span data-i18n="image.original">Оригинална големина</span></button>
             <div class="row">
-              <label class="field-label">Angle <input id="img-rotation" type="number" step="1" /></label>
+              <label><span class="field-label" data-i18n="image.angle">Агол</span><input id="img-rotation" class="field num" type="number" step="1" /></label>
               <span class="unit">°</span>
-              <button id="img-rotate-90" class="text-button" type="button">Rotate 90°</button>
+              <button id="img-rotate-90" class="btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-rotate" /></svg><span data-i18n="image.rotate90">Ротирај 90°</span></button>
             </div>
           </div>
         </details>
         <details>
-          <summary>Text wrapping</summary>
-          <div class="section"><div id="img-wraps" role="group" aria-label="Text wrapping"></div></div>
+          <summary data-i18n="image.wrap">Обвивање текст</summary>
+          <div class="section"><div id="img-wraps" role="group" data-i18n-aria-label="image.wrap" aria-label="Обвивање текст"></div></div>
         </details>
         <details>
-          <summary>Position</summary>
+          <summary data-i18n="image.position">Позиција</summary>
           <div id="position-section" class="section">
             <div class="row">
-              <label class="field-label">X <input id="img-x" type="number" step="0.05" /></label>
-              <label class="field-label">Y <input id="img-y" type="number" step="0.05" /></label>
+              <label><span class="field-label">X</span><input id="img-x" class="field num" type="number" step="0.05" /></label>
+              <label><span class="field-label">Y</span><input id="img-y" class="field num" type="number" step="0.05" /></label>
               <span class="unit">in</span>
             </div>
-            <p id="position-note" class="note"></p>
           </div>
         </details>
         <details>
-          <summary>Recolor</summary>
+          <summary data-i18n="image.recolor">Пребојување</summary>
           <div class="section">
-            <div id="recolors" role="group" aria-label="Recolor">
-              <button type="button" class="recolor-choice" data-recolor="none"><span class="swatch" style="background: linear-gradient(135deg, #4f8bd6, #e2a33b)"></span>No recolor</button>
-              <button type="button" class="recolor-choice" data-recolor="grayscale"><span class="swatch" style="background: linear-gradient(135deg, #7b7b7b, #c4c4c4)"></span>Grayscale</button>
-              <button type="button" class="recolor-choice" data-recolor="sepia"><span class="swatch" style="background: linear-gradient(135deg, #8a6d4b, #d9c3a5)"></span>Sepia</button>
-              <button type="button" class="recolor-choice" data-recolor="negative"><span class="swatch" style="background: linear-gradient(135deg, #b0742c, #1d5cc4)"></span>Negative</button>
+            <div id="recolors" role="group" data-i18n-aria-label="image.recolor" aria-label="Пребојување">
+              <button type="button" class="menu-item recolor-choice" data-recolor="none"><span class="swatch sw-none"></span><span data-i18n="recolor.none">Без пребојување</span></button>
+              <button type="button" class="menu-item recolor-choice" data-recolor="grayscale"><span class="swatch sw-gray"></span><span data-i18n="recolor.grayscale">Сиви тонови</span></button>
+              <button type="button" class="menu-item recolor-choice" data-recolor="sepia"><span class="swatch sw-sepia"></span><span data-i18n="recolor.sepia">Сепија</span></button>
+              <button type="button" class="menu-item recolor-choice" data-recolor="negative"><span class="swatch sw-negative"></span><span data-i18n="recolor.negative">Негатив</span></button>
             </div>
           </div>
         </details>
         <details>
-          <summary>Adjustments</summary>
+          <summary data-i18n="image.adjust">Прилагодувања</summary>
           <div class="section">
-            <label class="slider">Transparency <output id="img-transparency-out">0</output><input id="img-transparency" type="range" min="0" max="100" step="1" /></label>
-            <label class="slider">Brightness <output id="img-brightness-out">0</output><input id="img-brightness" type="range" min="-100" max="100" step="1" /></label>
-            <label class="slider">Contrast <output id="img-contrast-out">0</output><input id="img-contrast" type="range" min="-100" max="100" step="1" /></label>
-            <button id="img-reset-adjust" class="text-button" type="button">Reset</button>
+            <label class="slider"><span data-i18n="image.transparency">Провидност</span><output id="img-transparency-out">0</output><input id="img-transparency" type="range" min="0" max="100" step="1" /></label>
+            <label class="slider"><span data-i18n="image.brightness">Осветленост</span><output id="img-brightness-out">0</output><input id="img-brightness" type="range" min="-100" max="100" step="1" /></label>
+            <label class="slider"><span data-i18n="image.contrast">Контраст</span><output id="img-contrast-out">0</output><input id="img-contrast" type="range" min="-100" max="100" step="1" /></label>
+            <button id="img-reset-adjust" class="btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-reset" /></svg><span data-i18n="image.reset">Ресетирај</span></button>
           </div>
         </details>
         <details>
-          <summary>Alt text</summary>
+          <summary data-i18n="image.alt">Алтернативен текст</summary>
           <div class="section">
-            <label class="field-label" for="img-alt">Description</label>
-            <textarea id="img-alt" placeholder="What the image shows, for people who can't see it"></textarea>
+            <label><span class="field-label" data-i18n="image.description">Опис</span><textarea id="img-alt" class="field"></textarea></label>
           </div>
         </details>
       </div>
     </aside>
+
+    <div id="page-setup-overlay" class="modal-overlay">
+      <form id="page-setup" class="modal-box modal-box--sm" role="dialog" aria-modal="true" aria-labelledby="page-setup-title" hidden>
+        <div class="modal-header">
+          <h2 id="page-setup-title" class="modal-title" data-i18n="setup">Поставување на страница</h2>
+          <button class="modal-close" type="button" data-close data-i18n-aria-label="close" aria-label="Затвори"><svg class="icon" aria-hidden="true"><use href="#i-x" /></svg></button>
+        </div>
+        <div class="form-rows">
+          <div class="form-row">
+            <label class="form-row-label" for="paper" data-i18n="setup.paper">Хартија</label>
+            <div>
+              <select id="paper">
+                <option value="612x792">Letter (8,5 × 11 in)</option>
+                <option value="612x1008">Legal (8,5 × 14 in)</option>
+                <option value="792x1224">Tabloid (11 × 17 in)</option>
+                <option value="595.28x841.89">A4 (21 × 29,7 cm)</option>
+                <option value="419.53x595.28">A5 (14,8 × 21 cm)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <span class="form-row-label" id="orientation-label" data-i18n="setup.orientation">Ориентација</span>
+            <div>
+              <div class="view-switch" role="radiogroup" aria-labelledby="orientation-label">
+                <label class="view-switch-option"><input type="radio" name="orientation" value="portrait" checked /><span data-i18n="setup.portrait">Портрет</span></label>
+                <label class="view-switch-option"><input type="radio" name="orientation" value="landscape" /><span data-i18n="setup.landscape">Пејзаж</span></label>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <span class="form-row-label"><span data-i18n="setup.margins">Маргини</span>&nbsp;(in)</span>
+            <div class="margin-grid">
+              <label><span data-i18n="setup.top">Горе</span><input id="margin-top" class="field num" type="number" min="0" step="0.05" /></label>
+              <label><span data-i18n="setup.bottom">Долу</span><input id="margin-bottom" class="field num" type="number" min="0" step="0.05" /></label>
+              <label><span data-i18n="setup.left">Лево</span><input id="margin-left" class="field num" type="number" min="0" step="0.05" /></label>
+              <label><span data-i18n="setup.right">Десно</span><input id="margin-right" class="field num" type="number" min="0" step="0.05" /></label>
+            </div>
+          </div>
+        </div>
+        <p id="page-setup-error" class="field-error" role="alert" hidden></p>
+        <div class="modal-footer">
+          <button id="page-setup-cancel" class="btn-secondary" type="button" data-i18n="cancel">Откажи</button>
+          <button class="btn-primary" type="submit" data-i18n="save">Зачувај</button>
+        </div>
+      </form>
+    </div>
+
     <script type="module" src="./main.js"></script>
   </body>
 </html>

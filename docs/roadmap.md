@@ -285,6 +285,23 @@ closing and reopening a card from the text, non-overlapping cards, resolve, dele
 - Export: .docx `comments.xml` with ranges and references in the text; replies follow as
   paragraphs; resolved comments are left out.
 
+## M20 — Footnotes ✅
+`npm run e2e:footnotes` adds a note with Ctrl+Alt+F and one from the toolbar, checks the note
+sits at the foot of its reference's page in 10 pt under the rule, the raised reference number,
+numbering by reference order, clicking a reference number to reach its note and the note's
+number to go back, Backspace deleting reference and note together, undo, no notes in the
+header, the .docx footnotes part and the PDF text. `npm run e2e:collab` checks a note reaches
+the other tab.
+- D22: a reference is the placeholder character marked `footnote = <id>`; the note's text is
+  its own rich-text container; numbers come from reference order.
+- Layout: `Paginator::layout_with_notes`; references are `FieldKind::Note` fields; notes go
+  under a short rule at the foot of the page, the reference's line moving on if they don't
+  fit.
+- Editor: `insertFootnote()`, Ctrl+Alt+F, `formatState().region === "footnote"`; wasm
+  `insert_footnote`, `footnote_near`, `footnote_reference`, `footnote_count`,
+  `delete_footnote`. Demo: Insert footnote button.
+- Export: PDF draws notes from layout; .docx writes Word footnotes.
+
 ## Known debt
 - Images: wrapped text uses one side only (the wider one). No cropping, no "fix position on
   page" (positioned images always move with their paragraph), no image margins setting, no
@@ -348,7 +365,12 @@ closing and reopening a card from the text, non-overlapping cards, resolve, dele
 - Arrow keys move in logical order; in right-to-left text Left/Right feel reversed. Visual
   movement for bidi text is still to do.
 - Every edit repaints every visible page (2–3 at a time), changed or not.
-- The editor injects its own stylesheet; apps can't theme the caret/selection yet.
+- The editor injects its own stylesheet; apps theme it with `--opendox-*` custom properties
+  (accent, selection, caret, UI font), documented beside `STYLES` in `view.ts`.
+- Demo (eFakta look, D23): the toolbar wraps to a second row below ~1180 px; no collapsed
+  sidebar rail under 1320 px (the outline is just hidden); icons are hand-drawn Lucide look-alikes,
+  not the Lucide files; no latin-ext Golos file (č, ş … fall back to a system font); page setup
+  and image sizes are still in inches.
 - Table gaps: no column resizing (always equal widths), no merged cells, no nested tables, no
   header-row repeat, no "keep row together" option (rows always split when they don't fit), no
   cell-rectangle selection (selection inside a table is linear, row by row), no cell
@@ -383,5 +405,13 @@ closing and reopening a card from the text, non-overlapping cards, resolve, dele
   no comment annotations. Anyone who can edit can resolve or delete anyone's comment (no
   per-user permissions), and view-only users can't comment.
 
+- Footnotes: a note never continues onto the next page (one taller than the space under its
+  reference's line moves that line on; one taller than a page overlaps the body). Notes
+  referenced in a table row are added after the row piece is placed, so they can push past
+  the bottom margin. Always numbered 1, 2, 3… through the document (no restart per page, no
+  symbols or roman numerals), no endnotes. Images in notes are laid out in line. Clicking a
+  reference's number jumps to the note even when the click was meant to place the caret
+  there; a click just beside it places the caret as usual.
+
 ## Later
-Footnotes, bidi caret movement, suggestions (tracked changes), accessibility mirror DOM.
+Bidi caret movement, suggestions (tracked changes), accessibility mirror DOM.

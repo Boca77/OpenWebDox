@@ -98,7 +98,8 @@ const cards = () => ev(`[...document.querySelectorAll('#comments .comment')].map
 const highlights = () => ev(`(() => { const e = window.opendox.editor; e.layout(); const d = e.page_decorations(0); const out = [];
   for (let i = 0; i < d.length; i += 6) if (d[i] === 0) out.push(d[i + 5]); return [...new Set(out)]; })()`);
 
-await send("Page.navigate", { url: "http://127.0.0.1:5174/demo/" });
+// English UI: the checks find buttons by their labels (Resolve, Delete).
+await send("Page.navigate", { url: "http://127.0.0.1:5174/demo/?lang=en" });
 for (let i = 0; i < 100 && !(await ev("document.body?.dataset.ready === 'true'")); i++) await sleep(100);
 
 // 1. Comment "Alice" (chars 10..15) from the toolbar button.
@@ -109,7 +110,7 @@ await type("Who is she?");
 await key("Enter");
 let cs = await comments();
 check("comment added", cs.length === 1 && cs[0].text === "Who is she?" && cs[0].start === 10 && cs[0].end === 15, JSON.stringify(cs));
-check("…by You", cs[0].author === "You");
+check("…by You", cs[0].author === "You", cs[0].author);
 let cd = await cards();
 check("its card is shown and open", cd.length === 1 && cd[0].current === "true", JSON.stringify(cd));
 const lineY = await ev(`(() => { const v = window.opendox.view; const r = window.opendox.editor.caret_rect(10, false);

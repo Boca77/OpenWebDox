@@ -6,9 +6,9 @@
 
 use opendox_export::{DocxOptions, ExportImage, PdfHeading, PdfInfo, PdfLink};
 use opendox_layout::{
-    BlockInput, DecorationKind, FontId, FontLibrary, Layer, LayoutEngine, Marker, ObjectInput,
-    ObjectMode, PageGeometry, Paginator, ParagraphInput, ParagraphStyle, StyleSpan, TableInput,
-    TextPosition, TextStyle,
+    BlockInput, DecorationKind, FontId, FontLibrary, Layer, LayoutEngine, Marker, NoteInput,
+    ObjectInput, ObjectMode, PageGeometry, Paginator, ParagraphInput, ParagraphStyle, StyleSpan,
+    TableInput, TextPosition, TextStyle,
 };
 use opendox_model::{
     list_indent, list_markers, Align, Anchor, Block, CharFormat, Clip, Comment, Document,
@@ -33,6 +33,8 @@ const TICKED_COLOR: u32 = 0x80868B;
 
 /// Superscript and subscript size, as a share of the text's size.
 const SCRIPT_SCALE: f32 = 0.65;
+/// Footnote text size in points, as in Google Docs.
+const NOTE_SIZE: f32 = 10.0;
 
 /// Floats per rectangle in [`Editor::selection_rects`].
 pub const RECT_STRIDE: usize = 5;
@@ -1390,7 +1392,7 @@ impl Editor {
         // Ticked checklist items are drawn struck through and grey, all of their text.
         // Each paragraph's base look: its style's size, colour and slant; ticked checklist
         // items grey and struck through, all of their text.
-        let styled: Vec<TextStyle> = formats
+        let mut styled: Vec<TextStyle> = formats
             .iter()
             .map(|f| {
                 let look = f.paragraph.style.look();
@@ -1407,8 +1409,20 @@ impl Editor {
                 b
             })
             .collect();
+        // Footnote text is smaller than the body's, as in Google Docs, unless its style sets
+        // a size.
+        for n in &o.footnotes {
+            for i in n.slots.clone() {
+                let sized = formats
+                    .get(i)
+                    .is_some_and(|f| f.paragraph.style.look().size.is_some());
+                if let (false, Some(s)) = (sized, styled.get_mut(i)) {
+                    s.font_size = NOTE_SIZE;
+                }
+            }
+        }
         let bases: Vec<&TextStyle> = styled.iter().collect();
-        let spans: Vec<Vec<StyleSpan>> = o
+        let mut spans: Vec<Vec<StyleSpan>> = o
             .slots
             .iter()
             .zip(&formats)
@@ -1455,13 +1469,61 @@ impl Editor {
                     y: 0.0,
                 });
             }
-            list.sort_by_key(|o| o.byte);
             objects.push(list);
         }
-        let markers = list_markers(&formats);
+        // Footnote references: each drawn as its number, raised like superscript text, and
+        // each note's first paragraph starting with that number.
+        let mut markers = list_markers(&formats);
+        let mut note_markers: Vec<(usize, TextStyle)> = Vec::new();
+        // (note index, paragraph, byte) of each reference.
+        let mut note_refs: Vec<(usize, usize, usize)> = Vec::with_capacity(o.footnotes.len());
+        for (k, n) in o.footnotes.iter().enumerate() {
+            let Some((i, offset)) = o.slot_at(n.reference) else {
+                continue;
+            };
+            let text = &o.slots[i].text;
+            let byte = text
+                .char_indices()
+                .nth(offset)
+                .map_or(text.len(), |(b, _)| b);
+            let end = text[byte..]
+                .chars()
+                .next()
+                .map_or(byte, |c| byte + c.len_utf8());
+            let at = spans[i]
+                .iter()
+                .rev()
+                .find(|s| s.byte_range.start <= byte && byte < s.byte_range.end)
+                .map_or(bases[i], |s| &s.style);
+            let raised = superscript(at);
+            spans[i].push(StyleSpan {
+                byte_range: byte..end,
+                style: raised,
+            });
+            objects[i].push(ObjectInput {
+                byte,
+                key: usize::MAX,
+                width: 0.0,
+                height: 0.0,
+                rotation: 0.0,
+                mode: ObjectMode::Field(opendox_layout::FieldKind::Note(k as u32 + 1)),
+                x: 0.0,
+                y: 0.0,
+            });
+            note_refs.push((k, i, byte));
+            if let Some(first) = n.slots.clone().next() {
+                if markers.get(first).is_some_and(Option::is_none) {
+                    markers[first] = Some((k + 1).to_string());
+                    note_markers.push((first, superscript(bases[first])));
+                }
+            }
+        }
+        for list in &mut objects {
+            list.sort_by_key(|o| o.byte);
+        }
         // A marker looks like the start of its item's text (bold if that's bold), as in
         // Google Docs.
-        let marker_styles: Vec<Option<TextStyle>> = spans
+        let mut marker_styles: Vec<Option<TextStyle>> = spans
             .iter()
             .zip(&markers)
             .zip(&bases)
@@ -1485,6 +1547,9 @@ impl Editor {
                 Some(s)
             })
             .collect();
+        for (i, style) in note_markers {
+            marker_styles[i] = Some(style);
+        }
         let para = |i: usize| ParagraphInput {
             text: &o.slots[i].text,
             base: bases[i],
@@ -1518,9 +1583,17 @@ impl Editor {
             .collect();
         let header: Vec<ParagraphInput> = o.header.clone().map(para).collect();
         let footer: Vec<ParagraphInput> = o.footer.clone().map(para).collect();
+        let notes: Vec<NoteInput> = note_refs
+            .iter()
+            .map(|&(k, paragraph, byte)| NoteInput {
+                paragraph,
+                byte,
+                paragraphs: o.footnotes[k].slots.clone().map(para).collect(),
+            })
+            .collect();
         let pages = self
             .paginator
-            .layout_document(&mut self.engine, &blocks, &header, &footer)
+            .layout_with_notes(&mut self.engine, &blocks, &header, &footer, &notes)
             .len();
         self.formats = formats;
         pages
@@ -1680,6 +1753,59 @@ impl Editor {
             FieldKind::PageNumber
         };
         Ok(self.doc.insert_field_at(&self.outline, pos, k)?)
+    }
+
+    /// Inserts a footnote reference at `pos` (body or table text) with an empty note, and
+    /// returns the caret at the start of the note's text, valid after the next layout.
+    pub fn insert_footnote(&mut self, pos: usize) -> Result<usize, JsError> {
+        self.begin(pos, pos, false)?;
+        self.last_edit_end = None;
+        self.pending = None;
+        let id = self.doc.insert_footnote_at(&self.outline, pos)?;
+        let fresh = self.doc.outline();
+        fresh
+            .footnote(&id)
+            .and_then(|n| fresh.slots.get(n.slots.start))
+            .map(|s| s.flat)
+            .ok_or_else(|| JsError::new("the new footnote has no text"))
+    }
+
+    /// In a footnote's text: the position just after its reference, for jumping back to it.
+    /// `undefined` elsewhere.
+    pub fn footnote_reference(&self, pos: usize) -> Option<usize> {
+        self.outline.footnote_at(pos).map(|n| n.reference + 1)
+    }
+
+    /// A footnote reference at `pos` or just before it: the start of its note's text, for
+    /// jumping to the note (clicking a reference number). `undefined` if there's none.
+    pub fn footnote_near(&self, pos: usize) -> Option<usize> {
+        let n = self
+            .outline
+            .footnotes
+            .iter()
+            .find(|n| n.reference == pos || n.reference + 1 == pos)?;
+        self.outline.slots.get(n.slots.start).map(|s| s.flat)
+    }
+
+    /// The number of footnotes in the document (as of the last layout).
+    pub fn footnote_count(&self) -> usize {
+        self.outline.footnotes.len()
+    }
+
+    /// Removes the footnote whose reference is at `pos` or whose text holds `pos`: the
+    /// reference and the note go together, and undo brings both back. Returns the caret
+    /// where the reference was.
+    pub fn delete_footnote(&mut self, pos: usize) -> Result<usize, JsError> {
+        let n = self
+            .outline
+            .footnote_at(pos)
+            .or_else(|| self.outline.footnotes.iter().find(|n| n.reference == pos))
+            .ok_or_else(|| JsError::new("no footnote here"))?;
+        let (id, at) = (n.id.clone(), n.reference);
+        self.begin(at, at, false)?;
+        self.last_edit_end = None;
+        self.doc.delete_footnote(&self.outline, &id)?;
+        Ok(at)
     }
 
     /// Which part of the document `pos` is in: 0 body, 1 header, 2 footer, 3 a footnote.
@@ -2083,6 +2209,21 @@ fn with_comments(runs: &[FormatRun], marks: &[(std::ops::Range<usize>, &str)]) -
         }
     }
     out
+}
+
+/// `style` raised and shrunk like superscript text (left alone if already raised or lowered).
+fn superscript(style: &TextStyle) -> TextStyle {
+    if style.baseline_shift != 0.0 {
+        return style.clone();
+    }
+    TextStyle {
+        font_size: style.font_size * SCRIPT_SCALE,
+        baseline_shift: style.font_size * 0.33,
+        underline: false,
+        strikethrough: false,
+        highlight: None,
+        ..style.clone()
+    }
 }
 
 fn style_spans(base: &TextStyle, text: &str, runs: &[FormatRun]) -> Vec<StyleSpan> {
@@ -2795,5 +2936,52 @@ mod tests {
         let end = e.insert(15, "\n").unwrap();
         e.layout();
         assert_eq!(e.paragraph_format(end)[10], 0.0);
+    }
+
+    #[test]
+    fn footnotes_are_laid_out_at_the_foot_of_the_page() {
+        let mut e = editor_with("Body text here.");
+        let note = e.insert_footnote(4).unwrap();
+        e.layout();
+        assert_eq!(e.footnote_count(), 1);
+        assert_eq!(e.region(note), 3);
+        let end = e.insert(note, "A note.").unwrap();
+        e.layout();
+
+        // The note's text is 10 pt and sits near the bottom of page 1, under the body.
+        let body = e.caret_rect(0, false).unwrap();
+        let caret = e.caret_rect(end, false).unwrap();
+        assert_eq!(caret[0], 0.0);
+        assert!(
+            caret[2] > 600.0 && caret[3] <= 792.0 - 72.0 + 0.5,
+            "{caret:?}"
+        );
+        assert!(caret[2] > body[3]);
+        let sizes: Vec<f32> = e
+            .page_glyphs(0)
+            .chunks(GLYPH_STRIDE)
+            .map(|g| g[5])
+            .collect();
+        assert_eq!(sizes.iter().filter(|s| **s == NOTE_SIZE).count(), 7);
+        // The reference "1" in the body and the note's "1", both raised and smaller.
+        let small = |s: f32| (s - s.round()).abs() > 0.01 || s < NOTE_SIZE;
+        assert_eq!(sizes.iter().filter(|s| small(**s)).count(), 2, "{sizes:?}");
+
+        // Jumping between reference and note.
+        assert_eq!(e.footnote_near(5), Some(note));
+        assert_eq!(e.footnote_near(4), Some(note));
+        assert_eq!(e.footnote_near(6), None);
+        assert_eq!(e.footnote_reference(end), Some(5));
+        assert_eq!(e.footnote_reference(2), None);
+
+        // Deleting removes reference and note; undo brings both back.
+        let at = e.delete_footnote(note).unwrap();
+        assert_eq!(at, 4);
+        e.layout();
+        assert_eq!(e.footnote_count(), 0);
+        assert_eq!(e.text(), "Body text here.");
+        e.undo(at, at).unwrap();
+        e.layout();
+        assert_eq!(e.footnote_count(), 1);
     }
 }

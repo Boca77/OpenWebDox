@@ -58,7 +58,8 @@ async function openTab(name) {
     send,
     ev,
     text: () => ev("window.opendox.editor.text()"),
-    status: () => ev("document.getElementById('s-sync').textContent"),
+    // The connection state, from the badge's data-state (its words are translated).
+    status: () => ev("document.getElementById('s-sync').dataset.state ?? ''"),
     sel: () => ev("(() => { const s = window.opendox.view.selection; return [s.anchor, s.focus]; })()"),
     async type(text) {
       await send("Input.insertText", { text });
@@ -80,7 +81,7 @@ async function openTab(name) {
     async waitReady() {
       for (let i = 0; i < 100; i++) {
         if (await ev("document.body?.dataset.ready === 'true'").catch(() => false)) {
-          if ((await this.status()) === "Connected") return true;
+          if ((await this.status()) === "connected") return true;
         }
         await sleep(100);
       }
@@ -151,7 +152,7 @@ check(
 
 // 6. A goes offline, both keep typing, A reconnects.
 await a.ev("window.opendox.collab.disconnect()");
-check("A shows offline", (await a.status()).startsWith("Offline"));
+check("A shows offline", (await a.status()) === "offline");
 check("B drops A's caret", await until(async () => (await b.ev("document.querySelectorAll('.opendox-remote-caret').length")) === 0));
 await a.clickAt(0);
 await a.type("(offline A) ");
@@ -220,6 +221,17 @@ check(
   await until(async () => (await a.ev("JSON.stringify(window.opendox.view.comments()[0]?.replies.map((r) => r.text))")) === '["Seen"]'),
 );
 
+// 7f. Footnotes sync: A adds one and types its note; B has the reference and the note's text.
+await a.ev(`(() => { const v = window.opendox.view; v.setSelection(4, 4); v.insertFootnote(); v.insertText("Shared footnote"); })()`);
+check(
+  "footnote reaches B",
+  await until(async () =>
+    b.ev(`(() => { const e = window.opendox.editor; if (e.footnote_count() !== 1) return false;
+      const n = e.footnote_near(5); if (n === undefined) return false;
+      const [a, z] = e.region_bounds(n); return e.slice(a, z) === "Shared footnote"; })()`),
+  ),
+);
+
 // 8. Reloading B restores the document from the server.
 const expected = await a.text();
 await b.send("Page.reload");
@@ -232,13 +244,13 @@ check("reloaded tab has the whole document", await until(async () => (await b.te
 const offlineUrl = `http://127.0.0.1:5174/demo/?doc=${DOC}&name=Bo&server=ws://127.0.0.1:9`;
 await b.send("Page.navigate", { url: offlineUrl });
 check("offline tab loads", await until(async () => (await b.ev("document.body?.dataset.ready === 'true'").catch(() => false)) === true));
-check("…and is offline", (await b.status()).startsWith("Offline") || (await b.status()).startsWith("Connecting"), await b.status());
+check("…and is offline", ["offline", "connecting"].includes(await b.status()), await b.status());
 check("…with the document from this device", (await b.text()) === expected, JSON.stringify(await b.text()));
 await b.clickAt(await b.ev("window.opendox.editor.len()"));
 await b.type(" (typed offline)");
 check(
   "the offline edit is saved on this device",
-  await until(async () => (await b.ev("document.getElementById('s-saved').textContent")) === "Saved on this device"),
+  await until(async () => (await b.ev("document.getElementById('s-saved').dataset.state")) === "saved"),
 );
 await b.send("Page.navigate", { url: `http://127.0.0.1:5174/demo/?doc=${DOC}&name=Bo` });
 await sleep(300);

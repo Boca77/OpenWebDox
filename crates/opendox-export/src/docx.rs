@@ -20,6 +20,10 @@
 //! replies follow the comment's text as paragraphs of their own. Resolved comments are left
 //! out.
 //!
+//! Footnotes become Word footnotes (`footnotes.xml`, with Word's separator notes), their
+//! references `footnoteReference` runs in Word's "footnote reference" style and their text in
+//! "footnote text" (10 pt, as in the editor).
+//!
 //! Lists become Word numbering (`word/numbering.xml`): one definition per list, so separate
 //! lists restart their numbers as in the editor. Word has no checklists; their items become
 //! bullets drawn as ☐ or ☑.
@@ -231,6 +235,37 @@ pub fn docx(doc: &Document, options: &DocxOptions) -> Result<Vec<u8>, ExportErro
         ));
     }
 
+    // Footnotes, numbered by their references' order as in the editor.
+    let has_notes = !outline.footnotes.is_empty();
+    let notes = has_notes.then(|| {
+        let mut xml = format!(
+            r#"{XML}<w:footnotes xmlns:w="{W}" xmlns:r="{R}" xmlns:wp="{WP}" xmlns:a="{A}" xmlns:pic="{PIC}">"#
+        );
+        // Word draws the rule above the notes, and the one above notes continued from the
+        // page before, from these two.
+        for (id, kind) in [("-1", "separator"), ("0", "continuationSeparator")] {
+            let _ = write!(
+                xml,
+                r#"<w:footnote w:type="{kind}" w:id="{id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:{kind}/></w:r></w:p></w:footnote>"#
+            );
+        }
+        for (k, n) in outline.footnotes.iter().enumerate() {
+            let _ = write!(xml, r#"<w:footnote w:id="{}">"#, k + 1);
+            if n.slots.is_empty() {
+                let _ = write!(
+                    xml,
+                    r#"<w:p><w:pPr><w:pStyle w:val="{NOTE_TEXT_STYLE}"/></w:pPr>{NOTE_FIRST_RUNS}</w:p>"#
+                );
+            }
+            for i in n.slots.clone() {
+                paragraph(&mut xml, &cx, i);
+            }
+            xml.push_str("</w:footnote>");
+        }
+        xml.push_str("</w:footnotes>");
+        xml
+    });
+
     let g = &options.page;
     let document = format!(
         r#"{XML}<w:document xmlns:w="{W}" xmlns:r="{R}" xmlns:wp="{WP}" xmlns:a="{A}" xmlns:pic="{PIC}"><w:body>{body}<w:sectPr>{refs}<w:pgSz w:w="{}" w:h="{}"/><w:pgMar w:top="{}" w:right="{}" w:bottom="{}" w:left="{}" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
@@ -259,6 +294,12 @@ pub fn docx(doc: &Document, options: &DocxOptions) -> Result<Vec<u8>, ExportErro
     } else {
         CONTENT_TYPES.replace("</Types>", NUMBERING_TYPE)
     };
+    if has_notes {
+        content_types = content_types.replace(
+            "</Types>",
+            r#"<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>"#,
+        );
+    }
     if has_comments {
         content_types = content_types.replace(
             "</Types>",
@@ -278,13 +319,47 @@ pub fn docx(doc: &Document, options: &DocxOptions) -> Result<Vec<u8>, ExportErro
     zip.add("docProps/core.xml", core.as_bytes());
     zip.add("word/document.xml", document.as_bytes());
     zip.add("word/styles.xml", styles.as_bytes());
+    // Links and pictures can be in the header, footer and notes too, and relationships belong
+    // to a part: each of those parts gets the same set as the document.
+    let mut shared = String::new();
+    for (n, url) in urls.iter().enumerate() {
+        let _ = write!(
+            shared,
+            r#"<Relationship Id="rIdLink{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{}" TargetMode="External"/>"#,
+            n + 1,
+            escape(url)
+        );
+    }
+    for id in &media.order {
+        let m = &media.images[id];
+        let _ = write!(
+            shared,
+            r#"<Relationship Id="rIdImg{n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{n}.{ext}"/>"#,
+            n = m.n,
+            ext = m.ext
+        );
+    }
+    let part_rels = |zip: &mut Zip, part: &str| {
+        if !shared.is_empty() {
+            zip.add(
+                &format!("word/_rels/{part}.rels"),
+                format!("{PART_RELS_START}{shared}</Relationships>").as_bytes(),
+            );
+        }
+    };
     let mut rels = String::from(DOCUMENT_RELS_START);
+    if let Some(xml) = &notes {
+        zip.add("word/footnotes.xml", xml.as_bytes());
+        part_rels(&mut zip, "footnotes.xml");
+        rels.push_str(r#"<Relationship Id="rIdNotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>"#);
+    }
     if has_comments {
         zip.add("word/comments.xml", comments_xml(&comments).as_bytes());
         rels.push_str(r#"<Relationship Id="rIdComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>"#);
     }
     for (kind, xml) in &margins {
         zip.add(&format!("word/{kind}1.xml"), xml.as_bytes());
+        part_rels(&mut zip, &format!("{kind}1.xml"));
         let _ = write!(
             rels,
             r#"<Relationship Id="rId{kind}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{kind}1.xml"/>"#
@@ -294,23 +369,7 @@ pub fn docx(doc: &Document, options: &DocxOptions) -> Result<Vec<u8>, ExportErro
         zip.add("word/numbering.xml", lists.xml(&fonts).as_bytes());
         rels.push_str(r#"<Relationship Id="rIdNum" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>"#);
     }
-    for (n, url) in urls.iter().enumerate() {
-        let _ = write!(
-            rels,
-            r#"<Relationship Id="rIdLink{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{}" TargetMode="External"/>"#,
-            n + 1,
-            escape(url)
-        );
-    }
-    for id in &media.order {
-        let m = &media.images[id];
-        let _ = write!(
-            rels,
-            r#"<Relationship Id="rIdImg{n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{n}.{ext}"/>"#,
-            n = m.n,
-            ext = m.ext
-        );
-    }
+    rels.push_str(&shared);
     rels.push_str("</Relationships>");
     zip.add("word/_rels/document.xml.rels", rels.as_bytes());
     for id in &media.order {
@@ -416,12 +475,31 @@ fn paragraph(out: &mut String, cx: &Cx, i: usize) {
     let text: Vec<char> = slot.text.chars().collect();
     let format = cx.formats.get(i).cloned().unwrap_or_default();
     let in_cell = matches!(slot.container, TextRef::Cell(_));
+    let in_note = matches!(slot.container, TextRef::Footnote(_));
     out.push_str("<w:p>");
     let num = format
         .paragraph
         .list
         .and_then(|l| Some((cx.lists.num_id(&l)?, l.level)));
-    paragraph_properties(out, &format.paragraph, num);
+    paragraph_properties(
+        out,
+        &format.paragraph,
+        num,
+        in_note.then_some(NOTE_TEXT_STYLE),
+    );
+    // A note's first paragraph starts with its number.
+    if in_note && cx.outline.footnotes.iter().any(|n| n.slots.start == i) {
+        out.push_str(NOTE_FIRST_RUNS);
+    }
+    // Footnote references in this paragraph, Word ids from 1 in number order.
+    let note_refs: Vec<(usize, usize)> = cx
+        .outline
+        .footnotes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| slot.flat <= n.reference && n.reference < slot.flat_end())
+        .map(|(k, n)| (n.reference - slot.flat, k + 1))
+        .collect();
     // Where comments start and end in this paragraph: markers that take no characters.
     let mut marks: Vec<(usize, String)> = Vec::new();
     for (n, c) in cx.comments.iter().enumerate() {
@@ -454,6 +532,7 @@ fn paragraph(out: &mut String, cx: &Cx, i: usize) {
                     .iter()
                     .map(|fr| (fr.offset, Obj::Field(fr.kind))),
             )
+            .chain(note_refs.iter().map(|&(o, n)| (o, Obj::Note(n))))
             .chain(marks.iter().map(|(o, xml)| (*o, Obj::Mark(xml))))
             .filter(|(o, _)| *o >= from && *o < to)
             .collect();
@@ -476,6 +555,13 @@ fn paragraph(out: &mut String, cx: &Cx, i: usize) {
                     let _ = write!(out, r#"<w:fldSimple w:instr=" {instr} ">"#);
                     text_run(out, &['1'], f, cx.fonts);
                     out.push_str("</w:fldSimple>");
+                    at += 1;
+                }
+                Obj::Note(n) => {
+                    let _ = write!(
+                        out,
+                        r#"<w:r><w:rPr><w:rStyle w:val="{NOTE_REFERENCE_STYLE}"/></w:rPr><w:footnoteReference w:id="{n}"/></w:r>"#
+                    );
                     at += 1;
                 }
                 Obj::Mark(xml) => out.push_str(xml),
@@ -507,9 +593,17 @@ fn paragraph(out: &mut String, cx: &Cx, i: usize) {
 enum Obj<'a> {
     Image(&'a ImageRef),
     Field(FieldKind),
+    /// A footnote reference, by Word id.
+    Note(usize),
     /// Comment range markup, taking no character.
     Mark(&'a str),
 }
+
+/// Word's style ids for footnote text and the reference numbers.
+const NOTE_TEXT_STYLE: &str = "FootnoteText";
+const NOTE_REFERENCE_STYLE: &str = "FootnoteReference";
+/// A note's number at the start of its text (Word fills it in), then a space.
+const NOTE_FIRST_RUNS: &str = r#"<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>"#;
 
 /// `word/comments.xml`: each comment's text, then its replies as paragraphs of their own.
 fn comments_xml(comments: &[Comment]) -> String {
@@ -697,17 +791,30 @@ fn style_definitions() -> String {
         }
         out.push_str("</w:rPr></w:style>");
     }
+    // Footnotes: 10 pt text, as in the editor, and raised reference numbers.
+    let _ = write!(
+        out,
+        r#"<w:style w:type="paragraph" w:styleId="{NOTE_TEXT_STYLE}"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="{NOTE_REFERENCE_STYLE}"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>"#
+    );
     out
 }
 
-/// `<w:pPr>`, children in the schema's order. `num` is the list numbering and level.
-fn paragraph_properties(out: &mut String, f: &ParagraphFormat, num: Option<(u32, u8)>) {
+/// `<w:pPr>`, children in the schema's order. `num` is the list numbering and level;
+/// `normal` the style a Normal paragraph gets (footnote text in a note).
+fn paragraph_properties(
+    out: &mut String,
+    f: &ParagraphFormat,
+    num: Option<(u32, u8)>,
+    normal: Option<&str>,
+) {
     let d = ParagraphFormat::default();
-    if *f == d {
+    if *f == d && normal.is_none() {
         return;
     }
     out.push_str("<w:pPr>");
     if let Some((id, _)) = word_style(f.style) {
+        let _ = write!(out, r#"<w:pStyle w:val="{id}"/>"#);
+    } else if let Some(id) = normal {
         let _ = write!(out, r#"<w:pStyle w:val="{id}"/>"#);
     }
     if f.page_break_before {
@@ -915,4 +1022,6 @@ const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"
 const NUMBERING_TYPE: &str = r#"<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>"#;
 
 /// The document's relationships up to the images, which follow, then `</Relationships>`.
+const PART_RELS_START: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
+
 const DOCUMENT_RELS_START: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#;

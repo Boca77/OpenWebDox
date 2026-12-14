@@ -318,5 +318,38 @@ only).
 - .docx: comments are Word comments with range markup; threading (`commentsExtended`) and
   resolved state aren't written yet.
 
+## D22 — Footnotes: a marked placeholder in the text, the note in a map (2026-12-14)
+- A reference is the object placeholder character marked `footnote = <id>` (mark expand
+  `None`, so typing beside it never joins it), in body or cell text; the note's text is a
+  `LoroText` in the `footnotes` map under that id, its last paragraph's format in
+  `footnote_tail`. Deleting the reference drops the note from the outline; its text stays
+  in the map, so undo (and a concurrent undelete) bring both back. Rejected: the note's text
+  inline in the body (it would flow with the body and break every position).
+- Notes are numbered by where their references are in reading order, never stored, so
+  concurrent inserts can't produce duplicate numbers. Each note is its own region after the
+  footer: selection, Select all and deletes stay inside one note.
+- Layout: a reference is an object field drawn as its number (`FieldKind::Note`), in the
+  superscript style of its text; each note goes at the foot of the page holding its
+  reference's line, under a rule a third of the content width, in 10 pt text (Google Docs).
+  A line whose notes don't fit moves to the next page. Notes don't continue across pages
+  yet.
+- .docx: Word footnotes (`footnotes.xml` with Word's separator and continuation separator
+  notes), `FootnoteText`/`FootnoteReference` styles. Every part that can hold links or
+  pictures (header, footer, notes) gets its own copy of the document's relationships, since
+  relationship ids are per part.
+
+## D23 — The demo wears the eFakta design system (2026-12-14)
+- The demo page follows eFakta's DESIGN-SYSTEM.md (the editor will sit beside eFakta): its
+  tokens, Golos Text (self-hosted), light and dark themes, Macedonian first with English, menus,
+  modal and toast. The spec wins over generic taste; two accessibility exceptions: small labels
+  use `--muted` not `--faint` (contrast), and toolbar buttons grow to 44 px on coarse pointers.
+- The pages stay white paper in both themes; anything drawn on them uses the accent deepened in
+  dark mode (`--paper-accent`) so it keeps its contrast on white.
+- The library stays unbranded: `packages/editor` only exposes `--opendox-*` custom properties.
+  Product name in the demo: openDox, "Dox" in the accent.
+- Rejected: a scrolling content panel as in eFakta's shell; the window keeps scrolling (the
+  browser checks and the editor's caret-into-view logic rely on it), and the panel's recessed
+  edge is drawn as a fixed frame instead.
+
 ## Open
 - Colour emoji rendering.

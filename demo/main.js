@@ -1,6 +1,8 @@
 import init, { Editor } from "../crates/opendox-wasm/pkg/opendox_wasm.js";
 import { Collaboration, EditorView, LocalCopy } from "../packages/editor/dist/index.js";
 import { setUpImages } from "./images.js";
+import { applyI18n, formatDateTime, t } from "./i18n.js";
+import { enhanceSelect, icon, menuKeys, modal } from "./ui.js";
 
 // Collaboration: open /demo/?doc=<id> in several tabs (needs `npm run sync-server`).
 // Optional: &server=ws://host:port, &name=<display name>, &token=<access token> for a server
@@ -79,12 +81,73 @@ const LIST = [
 ];
 
 const $ = (id) => document.getElementById(id);
-/** Who comments: the collaboration name when sharing, else "You". */
-let me = "You";
+/** Who comments: the collaboration name when sharing, else "You" in the page language. */
+let me = t("me.default");
 /** Length in Unicode code points, the unit the engine counts positions in. */
 const cpLen = (s) => [...s].length;
 
+/** Initials for an avatar: first letters of the first two words. */
+const initials = (name) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => [...w][0].toUpperCase())
+    .join("") || "?";
+/** A person's colour: their collaboration colour if known, else one picked by their name. */
+const toneOf = (name) => {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return PEOPLE[h % PEOPLE.length][1];
+};
+function avatar(name, color = toneOf(name)) {
+  const a = document.createElement("span");
+  a.className = "avatar";
+  a.style.background = color;
+  a.textContent = initials(name);
+  a.setAttribute("aria-hidden", "true");
+  return a;
+}
+
+/** Strings, selects drawn as menus, and debug figures (?debug=1). */
+function setUpChrome() {
+  applyI18n();
+  enhanceSelect($("para-style"), "w-style");
+  enhanceSelect($("font"), "w-font");
+  enhanceSelect($("font-size"), "w-size");
+  enhanceSelect($("zoom"), "w-zoom");
+  for (const id of ["line-spacing", "space-before", "space-after"]) enhanceSelect($(id));
+  enhanceSelect($("paper"), "as-field");
+  $("stats").hidden = !params.has("debug");
+  setUpThemeToggle();
+}
+
+/**
+ * Light / dark switch. The choice is kept where eFakta keeps its own (localStorage.darkMode,
+ * '1' / '0'), which theme.js reads on the next load; a ?theme= in the address still wins.
+ */
+function setUpThemeToggle() {
+  const root = document.documentElement;
+  const button = $("theme-toggle");
+  const sync = () => button.setAttribute("aria-pressed", String(root.dataset.theme === "dark"));
+  button.addEventListener("click", () => {
+    const dark = root.dataset.theme !== "dark";
+    root.classList.add("theme-switching");
+    if (dark) root.dataset.theme = "dark";
+    else delete root.dataset.theme;
+    try {
+      localStorage.setItem("darkMode", dark ? "1" : "0");
+    } catch {
+      // Storage blocked: the switch still works for this visit.
+    }
+    sync();
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
+  });
+  sync();
+}
+
 async function main() {
+  setUpChrome();
   await init();
   const editor = new Editor();
   const later = LATER_FONTS.map(fetchFont);
@@ -113,12 +176,14 @@ async function main() {
   const refreshToolbar = setUpFormatBar(view, editor);
   const refreshOutline = setUpOutline(view);
   const refreshComments = setUpComments(view, editor);
+  const refreshFootnote = setUpFootnotes(view);
   view.onSelectionChange = () => {
     const t = view.tableInfo();
     $("s-cell").textContent = t ? `row ${t.row + 1}, col ${t.col + 1} of ${t.rows} × ${t.cols}` : "–";
     refreshToolbar();
     refreshOutline();
     refreshComments();
+    refreshFootnote();
   };
   view.relayout();
   view.focusEditor();
@@ -147,7 +212,11 @@ async function main() {
   if (local) {
     local.attach(view);
     local.onSaved = (ok) => {
-      $("s-saved").textContent = ok ? "Saved on this device" : "Couldn't save on this device";
+      const el = $("s-saved");
+      el.hidden = false;
+      el.dataset.state = ok ? "saved" : "failed";
+      el.innerHTML = icon(ok ? "circle-check" : "circle-alert");
+      el.append(t(ok ? "saved.ok" : "saved.failed"));
     };
   }
   const collab = DOC_ID ? startCollaboration(editor, view) : null;
@@ -210,33 +279,34 @@ function startCollaboration(editor, view) {
   // A server started with --secret needs a token from your app: &token=... in the page URL.
   const token = params.get("token") ?? undefined;
   const collab = new Collaboration(editor, view, url, { name, color, token });
-  const LABELS = { connecting: "Connecting…", connected: "Connected", offline: "Offline, retrying" };
   let viewOnly = false;
   collab.onReadOnly = () => {
     viewOnly = true;
     // Editing controls do nothing for a viewer; disabling them says so.
-    const controls = "#format-bar button, #format-bar select, #insert-table, #insert-image, #margins-trigger, #page-setup-trigger";
+    const controls =
+      "#format-bar button, #format-bar select, #insert-table, #insert-image, #insert-footnote, #margins-trigger, #page-setup-trigger";
     for (const el of document.querySelectorAll(controls)) el.disabled = true;
-    $("s-sync").textContent = "View only";
+    $("s-sync").textContent = t("sync.viewOnly");
+    $("s-sync").dataset.state = "view-only";
   };
   $("sync").hidden = false;
   $("s-doc").textContent = DOC_ID;
   collab.onStatus = (state, peers) => {
-    $("s-sync").textContent = viewOnly && state === "connected" ? "View only" : LABELS[state];
-    $("s-sync").dataset.state = state;
-    const you = personItem(`${name} (you)`, color);
-    $("people").replaceChildren(you, ...peers.map((p) => personItem(p.name, p.color)));
+    const shown = viewOnly && state === "connected" ? "view-only" : state;
+    $("s-sync").textContent = t(shown === "view-only" ? "sync.viewOnly" : `sync.${state}`);
+    $("s-sync").dataset.state = shown;
+    const you = personItem(t("people.you", { name }), name, color);
+    $("people").replaceChildren(you, ...peers.map((p) => personItem(p.name, p.name, p.color)));
   };
   collab.connect();
   return collab;
 }
 
-function personItem(name, color) {
+/** One person in the top bar: their initials on their caret colour, named for screen readers. */
+function personItem(label, name, color) {
   const li = document.createElement("li");
-  const swatch = document.createElement("span");
-  swatch.className = "swatch";
-  swatch.style.background = color;
-  li.append(swatch, name);
+  li.setAttribute("aria-label", label);
+  li.append(avatar(name, color));
   return li;
 }
 
@@ -249,7 +319,25 @@ function setUpExport(editor, fontsLoaded) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  const title = "opendox demo";
+  const title = DOC_ID ?? t("doc.untitled");
+  const trigger = $("download-trigger");
+  const menu = $("download-menu");
+  const close = (refocus) => {
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (refocus) trigger.focus();
+  };
+  trigger.addEventListener("click", () => {
+    if (!menu.hidden) return close(false);
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    menu.querySelector("button").focus();
+  });
+  menu.addEventListener("click", () => close(false));
+  menuKeys(menu, "[role=menuitem]", () => close(true));
+  document.addEventListener("pointerdown", (e) => {
+    if (!menu.hidden && !menu.contains(e.target) && !trigger.contains(e.target)) close(false);
+  });
   $("export-pdf").addEventListener("click", async () => {
     await fontsLoaded;
     save(editor.export_pdf(title), "opendox.pdf", "application/pdf");
@@ -423,10 +511,9 @@ function setUpMargins(view) {
     const s = view.formatState();
     $("has-header").checked = s.hasHeader;
     $("has-footer").checked = s.hasFooter;
-    const inMargin = s.region !== "body";
+    const inMargin = s.region === "header" || s.region === "footer";
     $("insert-page-number").disabled = !inMargin;
     $("insert-page-count").disabled = !inMargin;
-    $("field-hint").hidden = inMargin;
   };
   trigger.addEventListener("click", () => {
     if (pop.isOpen()) return pop.close(false);
@@ -460,16 +547,41 @@ function setUpMargins(view) {
   }
 }
 
+/**
+ * Insert ▸ Footnote (Ctrl+Alt+F): a numbered note at the foot of the page, the cursor moved
+ * into it. Only in body or table text, as in Google Docs.
+ */
+function setUpFootnotes(view) {
+  const button = $("insert-footnote");
+  // Keep the editor's selection: a click on the button mustn't take focus from it.
+  button.addEventListener("pointerdown", (e) => e.preventDefault());
+  button.addEventListener("click", () => {
+    view.insertFootnote();
+    view.focusEditor();
+  });
+  // Read-only documents disable it with the other editing tools.
+  return () => {
+    if (!view.readOnly) button.disabled = view.formatState().region !== "body";
+  };
+}
+
 /** File ▸ Page setup: paper size, orientation and margins, shared with everyone editing. */
 function setUpPageSetup(view) {
   const trigger = $("page-setup-trigger");
   const form = $("page-setup");
-  const pop = popover(trigger, form);
+  const dialog = modal($("page-setup-overlay"), form);
+  const close = (refocus) => {
+    dialog.close(refocus);
+    trigger.setAttribute("aria-expanded", "false");
+  };
+  new MutationObserver(() => trigger.setAttribute("aria-expanded", String(!form.hidden))).observe(form, {
+    attributes: true,
+    attributeFilter: ["hidden"],
+  });
   const sides = ["top", "bottom", "left", "right"];
   const error = $("page-setup-error");
   const inches = (pt) => String(Math.round((pt / 72) * 100) / 100);
   trigger.addEventListener("click", () => {
-    if (pop.isOpen()) return pop.close(false);
     const p = view.pageSetup();
     const [short, long] = [Math.min(p.width, p.height), Math.max(p.width, p.height)];
     // The closest listed paper size (a custom size shows as the nearest one).
@@ -479,9 +591,10 @@ function setUpPageSetup(view) {
     form.elements.orientation.value = p.width > p.height ? "landscape" : "portrait";
     for (const side of sides) $(`margin-${side}`).value = inches(p[side]);
     error.hidden = true;
-    pop.open($("paper"));
+    for (const side of sides) $(`margin-${side}`).removeAttribute("aria-invalid");
+    dialog.open($("paper").nextElementSibling);
   });
-  $("page-setup-cancel").addEventListener("click", () => pop.close(true));
+  $("page-setup-cancel").addEventListener("click", () => close(true));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const [short, long] = $("paper").value.split("x").map(Number);
@@ -490,11 +603,12 @@ function setUpPageSetup(view) {
     try {
       view.setPageSetup({ width: landscape ? long : short, height: landscape ? short : long, ...m });
     } catch {
-      error.textContent = "Those margins leave no room for text. Make them smaller.";
+      error.textContent = t("setup.error");
       error.hidden = false;
+      for (const side of sides) $(`margin-${side}`).setAttribute("aria-invalid", "true");
       return;
     }
-    pop.close(false);
+    close(false);
     view.focusEditor();
   });
 }
@@ -511,7 +625,7 @@ function setUpComments(view, editor) {
   let active = null;
   let draft = null;
 
-  const timeOf = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const timeOf = (ms) => formatDateTime(ms);
   const button = (label, className, onClick) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -523,11 +637,10 @@ function setUpComments(view, editor) {
     });
     return b;
   };
-  const iconButton = (label, path, onClick) => {
-    const b = button("", "tool icon", onClick);
+  const iconButton = (label, name, onClick) => {
+    const b = button("", "tb", onClick);
     b.setAttribute("aria-label", label);
-    b.title = label;
-    b.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="${path}" /></svg>`;
+    b.innerHTML = icon(name);
     return b;
   };
 
@@ -547,8 +660,8 @@ function setUpComments(view, editor) {
     const box = document.createElement("div");
     box.className = "reply-box";
     const area = document.createElement("textarea");
-    area.placeholder = "Reply";
-    area.setAttribute("aria-label", "Reply");
+    area.className = "field";
+    area.setAttribute("aria-label", t("comment.reply"));
     const send = () => {
       if (!area.value.trim()) return;
       view.replyToComment(id, me, area.value.trim());
@@ -562,8 +675,8 @@ function setUpComments(view, editor) {
       if (e.key === "Escape") activate(null, false);
     });
     const row = document.createElement("div");
-    row.className = "panel-row";
-    row.append(button("Reply", "text-button primary", send));
+    row.className = "popover-actions";
+    row.append(button(t("comment.reply"), "btn-primary", send));
     box.append(area, row);
     return box;
   };
@@ -588,19 +701,20 @@ function setUpComments(view, editor) {
     const head = document.createElement("header");
     const who = document.createElement("span");
     who.className = "who";
-    who.textContent = c.author || "Someone";
+    who.textContent = c.author || t("comment.someone");
     head.append(
+      avatar(who.textContent),
       who,
-      iconButton("Resolve", "M4 10.5l4 4 8-9", () => {
+      iconButton(t("comment.resolve"), "check", () => {
         view.resolveComment(c.id);
         if (active === c.id) activate(null, false);
       }),
-      iconButton("Delete", "M5 6h10M8 6V4h4v2M6.5 6l.7 10h5.6l.7-10", () => view.deleteComment(c.id)),
+      iconButton(t("delete"), "trash", () => view.deleteComment(c.id)),
     );
     const when = document.createElement("time");
     when.textContent = timeOf(c.created);
     const text = document.createElement("p");
-    text.textContent = c.start === c.end ? `${c.text}\n(the commented text was deleted)` : c.text;
+    text.textContent = c.start === c.end ? `${c.text}\n${t("comment.textDeleted")}` : c.text;
     card.append(head, when, text);
     for (const r of c.replies) {
       const div = document.createElement("div");
@@ -672,8 +786,8 @@ function setUpComments(view, editor) {
     card.className = "comment";
     card.setAttribute("aria-current", "true");
     const area = document.createElement("textarea");
-    area.placeholder = "Add a comment";
-    area.setAttribute("aria-label", "New comment");
+    area.className = "field";
+    area.setAttribute("aria-label", t("comment.new"));
     const cancel = () => {
       card.remove();
       draft = null;
@@ -699,8 +813,8 @@ function setUpComments(view, editor) {
       if (e.key === "Escape") cancel();
     });
     const row = document.createElement("div");
-    row.className = "panel-row";
-    row.append(button("Cancel", "text-button", cancel), button("Comment", "text-button primary", save));
+    row.className = "popover-actions";
+    row.append(button(t("cancel"), "btn-secondary", cancel), button(t("comment.send"), "btn-primary", save));
     card.append(area, row);
     column.append(card);
     draft = { card, anchor, focus };
@@ -740,14 +854,13 @@ function setUpOutline(view) {
     const key = JSON.stringify([headings, current?.pos]);
     if (key === shown) return;
     shown = key;
-    $("outline-empty").hidden = headings.length > 0;
     list.replaceChildren(
       ...headings.map((h) => {
         const li = document.createElement("li");
         const b = document.createElement("button");
         b.type = "button";
-        b.textContent = h.text.trim() || "(empty heading)";
-        b.style.paddingLeft = `${8 + Math.max(0, h.level - 1) * 12}px`;
+        b.textContent = h.text.trim() || t("outline.empty");
+        b.style.paddingLeft = `${0.625 + Math.max(0, h.level - 1) * 0.75}rem`;
         if (h.level === 0) b.style.fontWeight = "600";
         b.setAttribute("aria-current", String(h === current));
         b.addEventListener("click", () => view.goTo(h.pos));
@@ -787,7 +900,9 @@ function setUpColorPanel(view) {
   const mark = () => {
     const current = target() === "color" ? state?.color : state?.highlight;
     for (const b of grid.children) b.setAttribute("aria-pressed", String(b.dataset.color === current));
-    $("color-none").textContent = target() === "color" ? "Default" : "None";
+    const mode = target() === "color" ? "default" : "none";
+    $("color-none").dataset.mode = mode;
+    $("color-none").querySelector("span").textContent = t(mode === "default" ? "color.default" : "color.none");
   };
   for (const t of triggers) {
     // Keep the caret visible: the panel is a toolbar extension, not a dialog that takes over.
@@ -885,7 +1000,7 @@ function setUpTablePicker(view) {
       b.type = "button";
       b.dataset.r = String(r);
       b.dataset.c = String(c);
-      b.setAttribute("aria-label", `${r} by ${c} table`);
+      b.setAttribute("aria-label", t("table.cell", { rows: r, cols: c }));
       b.tabIndex = -1;
       cells.push(b);
       grid.append(b);
@@ -996,7 +1111,7 @@ function setUpTableMenu(view) {
 main().catch((err) => {
   const p = document.createElement("p");
   p.id = "error";
-  p.textContent = `Failed to start: ${err}`;
+  p.textContent = t("error.start", { error: String(err) });
   document.body.append(p);
   console.error(err);
 });
