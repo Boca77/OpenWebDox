@@ -2,10 +2,14 @@
 //! presence, persistence across restarts, compaction and slow clients.
 #![allow(clippy::unwrap_used)] // test helpers, not only #[test] fns
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use opendox_model::{Anchor, Document};
-use opendox_server::{Hub, HubConfig, HubError, MemoryStorage, Session, Storage};
+use opendox_server::{
+    Hub, HubConfig, HubError, MemoryStorage, Session, Storage, StorageError, Stored,
+};
 use opendox_sync::{Presence, SyncClient};
 use tokio::sync::mpsc::Receiver;
 
@@ -316,4 +320,175 @@ fn rejects_bad_document_ids_and_garbage() {
     let mut a = Peer::joined(&hub);
     a.doc.insert(0, "fine").unwrap();
     settle(&hub, &mut [&mut a]);
+}
+
+/// Memory storage that can be switched off, like a database that is down.
+#[derive(Default)]
+struct Flaky {
+    inner: MemoryStorage,
+    /// Refuse everything written.
+    down: AtomicBool,
+    /// Refuse only compactions.
+    no_compaction: AtomicBool,
+    /// How often an update was offered.
+    appends: AtomicUsize,
+}
+
+impl Flaky {
+    fn set_down(&self, down: bool) {
+        self.down.store(down, Ordering::SeqCst);
+    }
+
+    /// The text a server starting now would load.
+    fn stored_text(&self) -> String {
+        let d = Document::new();
+        let stored = self.inner.load(DOC).unwrap();
+        for part in stored
+            .snapshot
+            .iter()
+            .chain(stored.updates.iter().map(|(_, u)| u))
+        {
+            d.import(part).unwrap();
+        }
+        d.text()
+    }
+}
+
+impl Storage for Flaky {
+    fn load(&self, doc: &str) -> Result<Stored, StorageError> {
+        self.inner.load(doc)
+    }
+    fn append(&self, doc: &str, update: &[u8]) -> Result<u64, StorageError> {
+        self.appends.fetch_add(1, Ordering::SeqCst);
+        if self.down.load(Ordering::SeqCst) {
+            return Err(StorageError::Backend("down".into()));
+        }
+        self.inner.append(doc, update)
+    }
+    fn compact(&self, doc: &str, snapshot: &[u8], watermark: u64) -> Result<(), StorageError> {
+        if self.down.load(Ordering::SeqCst) || self.no_compaction.load(Ordering::SeqCst) {
+            return Err(StorageError::Backend("down".into()));
+        }
+        self.inner.compact(doc, snapshot, watermark)
+    }
+}
+
+fn flaky_hub(retry_after: Duration) -> (Arc<Flaky>, Hub) {
+    let storage = Arc::new(Flaky::default());
+    let hub = Hub::new(
+        storage.clone(),
+        HubConfig {
+            retry_after,
+            ..HubConfig::default()
+        },
+    );
+    (storage, hub)
+}
+
+/// Sends `p`'s edits while storage is down, returning what the hub said.
+fn send(hub: &Hub, p: &mut Peer) -> Result<(), HubError> {
+    let m = p.sync.flush(&p.doc).unwrap().unwrap();
+    hub.receive(&p.conn.as_ref().unwrap().0, &m)
+}
+
+#[test]
+fn an_edit_storage_refused_is_kept_until_it_is_stored_though_everyone_left() {
+    for opened_before in [false, true] {
+        let (storage, hub) = flaky_hub(Duration::from_secs(60));
+        let (mut a, mut b) = (Peer::joined(&hub), Peer::joined(&hub));
+        if opened_before {
+            // The document already has a snapshot, as most do.
+            a.doc.insert(0, "old ").unwrap();
+            settle(&hub, &mut [&mut a, &mut b]);
+            a.disconnect(&hub);
+            b.disconnect(&hub);
+            assert_eq!(storage.stored_text(), "old ");
+            a.connect(&hub);
+            b.connect(&hub);
+        }
+        settle(&hub, &mut [&mut a, &mut b]);
+        let before = a.text();
+
+        storage.set_down(true);
+        a.doc.insert(before.len(), "kept").unwrap();
+        assert!(matches!(send(&hub, &mut a), Err(HubError::Storage(_))));
+        // The others have it all the same.
+        settle(&hub, &mut [&mut b]);
+        let text = format!("{before}kept");
+        assert_eq!(b.text(), text);
+
+        a.disconnect(&hub);
+        b.disconnect(&hub);
+        assert_eq!(hub.open_rooms(), 1, "the only copy was thrown away");
+        assert_eq!(storage.stored_text(), before);
+        let failed = hub.save_pending();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, DOC);
+
+        // Someone new still finds the edit.
+        let mut c = Peer::joined(&hub);
+        settle(&hub, &mut [&mut c]);
+        assert_eq!(c.text(), text);
+        c.disconnect(&hub);
+
+        storage.set_down(false);
+        assert!(hub.save_pending().is_empty());
+        assert_eq!(hub.open_rooms(), 0);
+        assert_eq!(storage.stored_text(), text);
+        assert!(storage.inner.load(DOC).unwrap().updates.is_empty());
+    }
+}
+
+#[test]
+fn edits_storage_refused_go_in_with_the_next_one() {
+    let (storage, hub) = flaky_hub(Duration::ZERO);
+    let mut a = Peer::joined(&hub);
+    settle(&hub, &mut [&mut a]);
+    storage.set_down(true);
+    for i in 0..3 {
+        a.doc.insert(i, "x").unwrap();
+        assert!(send(&hub, &mut a).is_err());
+    }
+    storage.set_down(false);
+    a.doc.insert(3, "y").unwrap();
+    send(&hub, &mut a).unwrap();
+    // Stored there and then: the server could stop now, with no one having left.
+    assert_eq!(storage.stored_text(), "xxxy");
+    assert_eq!(storage.inner.load(DOC).unwrap().updates.len(), 1);
+    assert!(hub.save_pending().is_empty());
+}
+
+#[test]
+fn failing_storage_is_not_tried_on_every_edit() {
+    let (storage, hub) = flaky_hub(Duration::from_secs(60));
+    let (mut a, mut b) = (Peer::joined(&hub), Peer::joined(&hub));
+    settle(&hub, &mut [&mut a, &mut b]);
+    storage.set_down(true);
+    a.doc.insert(0, "x").unwrap();
+    assert!(send(&hub, &mut a).is_err());
+    for i in 1..10 {
+        a.doc.insert(i, "x").unwrap();
+        send(&hub, &mut a).unwrap();
+    }
+    assert_eq!(storage.appends.load(Ordering::SeqCst), 1);
+    settle(&hub, &mut [&mut b]);
+    assert_eq!(b.text(), "x".repeat(10), "live editing goes on meanwhile");
+
+    storage.set_down(false);
+    assert!(hub.save_pending().is_empty());
+    assert_eq!(storage.stored_text(), "x".repeat(10));
+    assert_eq!(hub.open_rooms(), 1, "people are still in it");
+}
+
+#[test]
+fn a_failed_compaction_alone_closes_the_room_and_loses_nothing() {
+    let (storage, hub) = flaky_hub(Duration::ZERO);
+    let mut a = Peer::joined(&hub);
+    a.doc.insert(0, "stored").unwrap();
+    settle(&hub, &mut [&mut a]);
+    storage.no_compaction.store(true, Ordering::SeqCst);
+    let (s, _) = a.conn.take().unwrap();
+    assert!(matches!(hub.leave(&s), Err(HubError::Storage(_))));
+    assert_eq!(hub.open_rooms(), 0);
+    assert_eq!(storage.stored_text(), "stored");
 }

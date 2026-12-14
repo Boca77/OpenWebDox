@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use opendox_server::{
     Access, AllowAll, Authorizer, Hub, HubConfig, MemoryStorage, ServerOptions, SignedTokens,
@@ -320,8 +321,31 @@ async fn serve(s: Settings) -> Result<(), String> {
         .map_err(|e| format!("cannot listen on {host}:{port}: {e}"))?;
     println!("opendox sync server: ws://{host}:{port}/doc/<id>");
     tokio::select! {
-        r = opendox_server::serve_with_options(listener, hub, options) => r.map_err(|e| e.to_string()),
-        _ = shutdown() => Ok(()),
+        r = opendox_server::serve_with_options(listener, hub.clone(), options) => r.map_err(|e| e.to_string()),
+        _ = shutdown() => last_save(hub).await,
+    }
+}
+
+/// One more try at edits the database refused, before stopping. Normally there are none and
+/// this does nothing. Short, as whoever asked the server to stop kills it after a while
+/// (`docker stop`: 10 seconds).
+async fn last_save(hub: Arc<Hub>) -> Result<(), String> {
+    let save = tokio::task::spawn_blocking(move || hub.save_pending());
+    match tokio::time::timeout(Duration::from_secs(5), save).await {
+        Ok(Ok(failed)) if failed.is_empty() => Ok(()),
+        Ok(Ok(failed)) => {
+            let docs: Vec<_> = failed.iter().map(|(doc, _)| doc.as_str()).collect();
+            Err(format!(
+                "stopped with edits the database wouldn't take, in: {}",
+                docs.join(", ")
+            ))
+        }
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => {
+            eprintln!("opendox-server: stopped with unsaved edits: the database isn't answering");
+            // Not a return: the runtime would wait for the database on its way out.
+            std::process::exit(1);
+        }
     }
 }
 

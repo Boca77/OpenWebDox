@@ -212,8 +212,21 @@ $pdf = file_get_contents("https://docs.example.com/opendox/doc/{$id}/export?form
     stream_context_create(['http' => ['header' => "Authorization: Bearer {$backendToken}"]]));
 ```
 
+## When the database is down
+
+People keep editing and still see each other's changes. The server holds what it couldn't save
+in memory, tries again every few seconds, and logs `not saved yet, will try again` until it
+works, then `every document is saved again`. **Don't restart the server while it logs that**:
+the unsaved edits would then exist only in the browsers that made them (they are sent again if
+those people come back).
+
+MySQL and MariaDB refuse a write larger than `max_allowed_packet`. MariaDB's default is 16 MB
+and a document with several photos can pass that: set it to `64M` or more.
+
 ## Backups and deleting documents
 
-Back up the `opendox_*` tables with the rest of your database. To delete a document, stop
+Back up the `opendox_*` tables with the rest of your database. With SQLite, the newest edits
+are in the `-wal` file beside the database: stop the server before copying, or use
+`sqlite3 docs.sqlite3 ".backup copy.sqlite3"`, which is safe while it runs. To delete a document, stop
 serving it and delete its rows from `opendox_snapshots` and `opendox_updates` while no one
 has it open. An open session would write it back.

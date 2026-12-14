@@ -22,7 +22,9 @@ pub use auth::{Access, AllowAll, Authorizer, SignedTokens};
 pub use hub::{Hub, HubConfig, HubError, Session};
 pub use storage::{MemoryStorage, SqliteStorage, Storage, StorageError, Stored};
 
+use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use std::collections::HashMap;
@@ -37,6 +39,9 @@ use tokio::net::TcpListener;
 
 /// Largest message accepted from a client. A paste of a long document is a few MB.
 const MAX_MESSAGE: usize = 32 << 20;
+
+/// How often edits the database refused are offered to it again.
+const SAVE_EVERY: Duration = Duration::from_secs(5);
 
 /// How the server answers: who may do what, and (feature `export`) what exports lay out with.
 #[derive(Clone)]
@@ -75,6 +80,9 @@ pub fn router_with(hub: Arc<Hub>, auth: Arc<dyn Authorizer>) -> Router {
 }
 
 /// The HTTP routes with every option.
+///
+/// When serving these yourself rather than through [`serve_with_options`], run [`keep_saving`]
+/// beside them.
 pub fn router_with_options(hub: Arc<Hub>, options: ServerOptions) -> Router {
     let router = Router::new()
         .route("/doc/{id}", get(upgrade))
@@ -86,7 +94,7 @@ pub fn router_with_options(hub: Arc<Hub>, options: ServerOptions) -> Router {
 
 /// Serves sync connections on `listener`, letting everyone in (development only).
 pub async fn serve(listener: TcpListener, hub: Arc<Hub>) -> std::io::Result<()> {
-    axum::serve(listener, router(hub)).await
+    serve_with(listener, hub, Arc::new(AllowAll)).await
 }
 
 /// Serves sync connections on `listener`, checking each with `auth`.
@@ -95,7 +103,7 @@ pub async fn serve_with(
     hub: Arc<Hub>,
     auth: Arc<dyn Authorizer>,
 ) -> std::io::Result<()> {
-    axum::serve(listener, router_with(hub, auth)).await
+    serve_with_options(listener, hub, ServerOptions::new(auth)).await
 }
 
 /// Serves every route on `listener` with `options`.
@@ -104,7 +112,34 @@ pub async fn serve_with_options(
     hub: Arc<Hub>,
     options: ServerOptions,
 ) -> std::io::Result<()> {
-    axum::serve(listener, router_with_options(hub, options)).await
+    tokio::select! {
+        r = axum::serve(listener, router_with_options(hub.clone(), options)) => r,
+        never = keep_saving(hub) => match never {},
+    }
+}
+
+/// Retries edits the database refused, every few seconds, for as long as it is polled. Says on
+/// stderr which documents are affected and when all is well again.
+pub async fn keep_saving(hub: Arc<Hub>) -> Infallible {
+    let mut failing = false;
+    loop {
+        tokio::time::sleep(SAVE_EVERY).await;
+        let h = hub.clone();
+        let failed = match tokio::task::spawn_blocking(move || h.save_pending()).await {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("opendox-server: saving: {e}");
+                continue;
+            }
+        };
+        for (doc, e) in &failed {
+            eprintln!("opendox-server: {doc}: not saved yet, will try again: {e}");
+        }
+        if failing && failed.is_empty() {
+            eprintln!("opendox-server: every document is saved again");
+        }
+        failing = !failed.is_empty();
+    }
 }
 
 /// The request's token: `Authorization: Bearer …`, else the `token` query parameter.

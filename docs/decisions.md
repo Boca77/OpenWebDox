@@ -421,5 +421,15 @@ only).
   this poorly: styles, numbering and grouped shapes need looking around) and docx-rs (its model
   drops what it doesn't know, so we couldn't report it). The ZIP reader is ours, like the writer.
 
+## D29 — Edits the database refuses stay in memory until it takes them (2026-12-15)
+- Before, a failed write was only logged: if everyone then left, the edit existed only in their
+  browsers. Now a room knows what storage holds (`Room::saved`), each write covers everything
+  missing, and a room with unsaved edits stays open with no one in it.
+- The server retries every 5 s (`keep_saving`) and once while stopping. An app that serves the
+  routes itself must run `keep_saving` too. Edits skip a database that failed in the last 5 s
+  (`HubConfig::retry_after`), so an outage doesn't hold up typing on every keystroke.
+- Edits still go to the other people before the database: waiting would add its delay to every
+  keystroke. If the server dies in between, the editors send the edit again on reconnecting.
+
 ## Open
 - Colour emoji rendering.

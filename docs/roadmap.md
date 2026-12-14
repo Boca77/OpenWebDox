@@ -342,10 +342,8 @@ nested files fail without panicking. `npm run e2e:import` opens files through th
   3600X, SQLite on an SSD, 20-page documents, 3 people in each, one typing 5 keys a second):
   50 documents use 12% of the core and 36 MB, edits arrive in 1–2 ms; at 100 documents the slow
   5% take 0.8 s and at 200 it falls seconds behind, with the CPU at 15–19%. The limit is
-  SQLite, which flushes the disk for every edit under one lock. Its write-ahead log did the same
-  inserts about 6 times faster side by side (1.6 ms against 9.8 ms each, still flushing every
-  one), at the cost of two more files next to the database to back up. Not measured with
-  PostgreSQL or MySQL.
+  SQLite, which flushes the disk for every edit under one lock (already with its write-ahead
+  log, on since M6). Not measured with PostgreSQL or MySQL.
 - .docx import: no merged cells, cell colours, borders, column widths, tab stops, custom
   numbering, text boxes or sections (the editor has none of them; all reported). GIF, BMP, TIFF,
   EMF, WMF and SVG pictures are left out. Comment replies our own export wrote come back as part
@@ -430,8 +428,11 @@ nested files fail without panicking. `npm run e2e:import` opens files through th
   WebSocket looks like a network error in the browser, so the client keeps retrying and
   shows "Offline" rather than "Not allowed". No per-user identity: presence names are
   still whatever the client sends.
-- Server storage calls are synchronous and run on the async runtime's threads while the room is
-  locked. Fine for local SQLite; a networked store needs its own queue.
+- Server storage calls are synchronous and made while the room is locked (on blocking threads).
+  Fine for local SQLite; a networked store needs its own queue. While the database is down, a
+  document's live edits pause for up to 10 s (the connection timeout) each time it is retried,
+  every 5 s or so; people keep typing and nothing is lost. Nobody in the editor is told that
+  edits aren't reaching the database, only the server's log.
 - Presence names and colours are whatever the client sends; nothing stops two people picking
   the same colour.
 - Offline copy: the whole document is rewritten on every save (fine for text, slow with many
