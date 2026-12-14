@@ -1,5 +1,5 @@
 import init, { Editor } from "../crates/opendox-wasm/pkg/opendox_wasm.js";
-import { Collaboration, EditorView, LocalCopy, TOOLBAR_STRINGS, Toolbar } from "../packages/editor/dist/index.js";
+import { Collaboration, DocxError, EditorView, LocalCopy, TOOLBAR_STRINGS, Toolbar } from "../packages/editor/dist/index.js";
 import { setUpImages } from "./images.js";
 import { applyI18n, formatDateTime, t } from "./i18n.js";
 import { enhanceSelect, icon, menuKeys, modal, toast } from "./ui.js";
@@ -200,6 +200,7 @@ async function main() {
   view.on("remote", loadForMissing);
   void fontsLoaded.then(loadForMissing);
   setUpExport(editor, fontsLoaded);
+  setUpOpen(view);
   setUpTableMenu(view);
   setUpImages(view);
 
@@ -277,6 +278,7 @@ function startCollaboration(editor, view) {
   collab.onReadOnly = () => {
     // The toolbar disables its own controls (the view is read-only now).
     viewOnly = true;
+    $("open-docx").disabled = true;
     $("s-sync").textContent = t("sync.viewOnly");
     $("s-sync").dataset.state = "view-only";
   };
@@ -340,6 +342,44 @@ function setUpExport(editor, fontsLoaded) {
       "opendox.docx",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     );
+  });
+}
+
+/** Opening a Word file: it replaces the document, and what had to change is listed. */
+function setUpOpen(view) {
+  const input = $("open-file");
+  const dialog = modal($("opened-overlay"), $("opened"));
+  $("open-docx").addEventListener("click", () => input.click());
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    // Cleared so choosing the same file again opens it again.
+    input.value = "";
+    if (!file) return;
+    let warnings;
+    try {
+      warnings = view.importDocx(await file.arrayBuffer());
+    } catch (e) {
+      if (!(e instanceof DocxError)) throw e;
+      toast(t(`open.${e.code}`), "danger");
+      return;
+    }
+    scrollTo(0, 0);
+    view.focusEditor();
+    if (warnings.length === 0) {
+      toast(t("open.done", { file: file.name }));
+      return;
+    }
+    const items = warnings.map((w) => {
+      const li = document.createElement("li");
+      li.textContent = t(`opened.${w}`);
+      return li;
+    });
+    $("opened-list").replaceChildren(...items);
+    dialog.open();
+  });
+  $("opened-undo").addEventListener("click", () => {
+    dialog.close();
+    view.undo();
   });
 }
 
@@ -490,7 +530,8 @@ function setUpComments(view, editor) {
   let active = null;
   let draft = null;
 
-  const timeOf = (ms) => formatDateTime(ms);
+  // Comments from a Word file may have no date.
+  const timeOf = (ms) => (ms > 0 ? formatDateTime(ms) : "");
   const button = (label, className, onClick) => {
     const b = document.createElement("button");
     b.type = "button";

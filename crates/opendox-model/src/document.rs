@@ -705,7 +705,7 @@ impl Document {
 
 /// Internals for tables and containers.
 impl Document {
-    fn tables_map(&self) -> LoroMap {
+    pub(crate) fn tables_map(&self) -> LoroMap {
         self.doc.get_map(TABLES)
     }
 

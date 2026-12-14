@@ -609,6 +609,12 @@ const NOTE_FIRST_RUNS: &str = r#"<w:r><w:rPr><w:rStyle w:val="FootnoteReference"
 fn comments_xml(comments: &[Comment]) -> String {
     let mut out = format!(r#"{XML}<w:comments xmlns:w="{W}">"#);
     for (n, c) in comments.iter().enumerate() {
+        // One from a file that didn't say when it was made has none here either.
+        let date = if c.created > 0.0 {
+            format!(r#" w:date="{}""#, iso_date(c.created))
+        } else {
+            String::new()
+        };
         let initials: String = c
             .author
             .split_whitespace()
@@ -616,9 +622,8 @@ fn comments_xml(comments: &[Comment]) -> String {
             .collect();
         let _ = write!(
             out,
-            r#"<w:comment w:id="{n}" w:author="{}" w:date="{}" w:initials="{}">"#,
+            r#"<w:comment w:id="{n}" w:author="{}"{date} w:initials="{}">"#,
             escape(&c.author),
-            iso_date(c.created),
             escape(&initials)
         );
         let _ = write!(

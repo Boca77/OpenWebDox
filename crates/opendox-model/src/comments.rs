@@ -57,13 +57,28 @@ impl Document {
         if lo == hi {
             return Err(ModelError::EmptyComment);
         }
-        let start = self.anchor_at(outline, lo)?;
-        // The last character of the range: see the module docs.
-        let end = self.anchor_at(outline, outline.move_left(hi).max(lo))?;
         let id = self.new_id("c");
+        self.raw_add_comment(&id, outline, lo..hi, author, text, created)?;
+        self.doc.commit();
+        Ok(id)
+    }
+
+    /// Writes a comment on a range that isn't empty, without committing.
+    pub(crate) fn raw_add_comment(
+        &self,
+        id: &str,
+        outline: &Outline,
+        range: std::ops::Range<usize>,
+        author: &str,
+        text: &str,
+        created: f64,
+    ) -> Result<LoroMap, ModelError> {
+        let start = self.anchor_at(outline, range.start)?;
+        // The last character of the range: see the module docs.
+        let end = self.anchor_at(outline, outline.move_left(range.end).max(range.start))?;
         let map = self
             .comments_map()
-            .insert_container(&id, LoroMap::new())
+            .insert_container(id, LoroMap::new())
             .map_err(crdt)?;
         map.insert("start", LoroValue::from(start.encode()))
             .map_err(crdt)?;
@@ -74,8 +89,7 @@ impl Document {
         map.insert("created", created).map_err(crdt)?;
         map.insert_container("replies", LoroList::new())
             .map_err(crdt)?;
-        self.doc.commit();
-        Ok(id)
+        Ok(map)
     }
 
     /// Every comment, ordered by where its range starts (then by when it was made).
@@ -145,12 +159,7 @@ impl Document {
                 .insert_container("replies", LoroList::new())
                 .map_err(crdt)?,
         };
-        let r = list
-            .insert_container(list.len(), LoroMap::new())
-            .map_err(crdt)?;
-        r.insert("author", author).map_err(crdt)?;
-        r.insert("text", text).map_err(crdt)?;
-        r.insert("created", created).map_err(crdt)?;
+        push_reply(&list, author, text, created)?;
         // Replying reopens a resolved comment, as in Google Docs.
         m.delete("resolved").map_err(crdt)?;
         self.doc.commit();
@@ -184,7 +193,7 @@ impl Document {
         Ok(())
     }
 
-    fn comments_map(&self) -> LoroMap {
+    pub(crate) fn comments_map(&self) -> LoroMap {
         self.doc.get_map(COMMENTS)
     }
 
@@ -196,6 +205,19 @@ impl Document {
             _ => Err(ModelError::NoSuchComment),
         }
     }
+}
+
+/// Adds a reply to a comment's list, without committing.
+pub(crate) fn push_reply(
+    list: &LoroList,
+    author: &str,
+    text: &str,
+    created: f64,
+) -> Result<(), ModelError> {
+    let r = list.push_container(LoroMap::new()).map_err(crdt)?;
+    r.insert("author", author).map_err(crdt)?;
+    r.insert("text", text).map_err(crdt)?;
+    r.insert("created", created).map_err(crdt)
 }
 
 fn binary(m: &LoroMap, key: &str) -> Option<Vec<u8>> {

@@ -28,7 +28,7 @@ pub enum FieldKind {
 }
 
 impl FieldKind {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             FieldKind::PageNumber => "page",
             FieldKind::PageCount => "pages",

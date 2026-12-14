@@ -448,7 +448,16 @@ export class Toolbar {
     g.append(style, font, size);
     this.refreshers.push((s) => {
       style.value = s.style;
-      font.value = s.font ?? "";
+      // A font not in the list (from an opened file or pasted text) is added for as long as
+      // it's shown, so the menu says what the text asks for.
+      const family = s.font ?? "";
+      if (![...font.options].some((o) => o.value === family)) {
+        font.querySelector("[data-extra]")?.remove();
+        const extra = new Option(family, family);
+        extra.dataset.extra = "";
+        font.add(extra);
+      }
+      font.value = family;
       // A size not in the list (a heading's 20 pt, say) is added for as long as it's shown.
       const current = String(Math.round((s.size ?? this.defaultSize) * 10) / 10);
       if (![...size.options].some((o) => o.value === current)) {

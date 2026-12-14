@@ -401,5 +401,25 @@ only).
   for now.
 - Icons are Lucide's paths (ISC, credited in the file), matching the demo's.
 
+## D28 — .docx import: simplify and say so (2026-12-15)
+- `opendox-import` turns a .docx into `Content` (plain data, defined in the model) plus a list
+  of `Warning`s; `Document::replace_content` writes it as one commit. So opening a file is one
+  undo step and syncs like an edit, and the parser knows nothing about the CRDT. It replaces the
+  document rather than inserting at the caret; a new document is the app's to create.
+- What the editor has no place for becomes the nearest thing it has or is left out, and is
+  reported by name (`merged-cells`, `text-boxes`…) so the app can tell people in their language.
+  Text is kept wherever it can be. Things nobody would miss (bullet shapes) aren't reported.
+- Formats are resolved through Word's cascade (defaults, table style, paragraph style chain,
+  numbering, character style, direct) and stored only where they differ from the editor's own
+  style. Word's headings keep their level and their own look.
+- Line and page breaks inside a paragraph split it, as the editor has neither; sections share
+  the longest one's page setup; near-white text without a highlight loses its colour, as the
+  dark cell behind it isn't imported.
+- Files are untrusted: 256 MB unpacked in all (and again for pictures), 8 million XML nodes a
+  part, 60 levels of nesting, no DTDs, nothing fetched, links only http(s) and mailto.
+- roxmltree (MIT/Apache-2.0, pure Rust) reads the XML. Rejected: quick-xml (streaming suits
+  this poorly: styles, numbering and grouped shapes need looking around) and docx-rs (its model
+  drops what it doesn't know, so we couldn't report it). The ZIP reader is ours, like the writer.
+
 ## Open
 - Colour emoji rendering.

@@ -215,6 +215,25 @@ impl Document {
         width: f32,
         height: f32,
     ) -> Result<String, ModelError> {
+        let props = ImageProps {
+            width: width.max(1.0),
+            height: height.max(1.0),
+            ..ImageProps::default()
+        };
+        let id = self.raw_new_image(data, &props)?;
+        let loc = outline.locate(outline.snap(pos));
+        self.raw_insert_placeholder(&loc.container, loc.offset, &id)?;
+        self.doc.commit();
+        Ok(id)
+    }
+
+    /// Writes an image's record without a placeholder referring to it, and without
+    /// committing.
+    pub(crate) fn raw_new_image(
+        &self,
+        data: &ImageData,
+        props: &ImageProps,
+    ) -> Result<String, ModelError> {
         let id = self.new_id("i");
         let map = self
             .images_map()
@@ -225,15 +244,7 @@ impl Document {
         map.insert(MIME, data.mime.as_str()).map_err(crdt)?;
         map.insert(PX_W, i64::from(data.px_width)).map_err(crdt)?;
         map.insert(PX_H, i64::from(data.px_height)).map_err(crdt)?;
-        let props = ImageProps {
-            width: width.max(1.0),
-            height: height.max(1.0),
-            ..ImageProps::default()
-        };
-        write_props(&map, &props)?;
-        let loc = outline.locate(outline.snap(pos));
-        self.raw_insert_placeholder(&loc.container, loc.offset, &id)?;
-        self.doc.commit();
+        write_props(&map, props)?;
         Ok(id)
     }
 

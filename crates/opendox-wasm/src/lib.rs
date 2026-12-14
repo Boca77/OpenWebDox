@@ -1177,6 +1177,32 @@ impl Editor {
         Ok(self.docx_bytes(title)?)
     }
 
+    /// Replaces the whole document with a Word (.docx) file's content, as one undo step.
+    /// Returns what couldn't be brought in as it was, as a JSON array of names
+    /// (`opendox_import::Warning::key`). An error's message starts with its name and a colon
+    /// (`opendox_import::ImportError::key`), and nothing has changed then. Set the default font
+    /// first: text that uses it is left to follow it.
+    pub fn import_docx(&mut self, bytes: &[u8]) -> Result<String, JsError> {
+        if self.read_only {
+            return Err(JsError::new("the document is read-only"));
+        }
+        let file = opendox_import::docx(
+            bytes,
+            &opendox_import::DocxOptions {
+                default_font: &self.style.font_family,
+                default_size: self.style.font_size,
+            },
+        )
+        .map_err(|e| JsError::new(&format!("{}: {e}", e.key())))?;
+        self.begin(0, 0, false)?;
+        self.last_edit_end = None;
+        self.pending = None;
+        self.active_comment = None;
+        self.doc.replace_content(&file.content)?;
+        let names: Vec<&str> = file.warnings.iter().map(|w| w.key()).collect();
+        Ok(serde_json::json!(names).to_string())
+    }
+
     // --- collaboration --------------------------------------------------------------------
 
     /// Starts a sync session on a new connection (also after a reconnect). Send the returned

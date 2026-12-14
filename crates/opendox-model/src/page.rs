@@ -98,6 +98,13 @@ impl Document {
         if !setup.is_valid() {
             return Err(ModelError::InvalidPageSetup);
         }
+        self.raw_set_page_setup(setup)?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    /// [`Document::set_page_setup`] without the check and without committing.
+    pub(crate) fn raw_set_page_setup(&self, setup: PageSetup) -> Result<(), ModelError> {
         let map = self.doc.get_map(PAGE);
         let mut old = self.page_setup();
         let mut new = setup;
@@ -106,7 +113,6 @@ impl Document {
                 map.insert(key, f64::from(*now)).map_err(crdt)?;
             }
         }
-        self.doc.commit();
         Ok(())
     }
 

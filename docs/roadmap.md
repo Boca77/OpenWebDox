@@ -327,7 +327,31 @@ suites drive the same class through the demo. Layout tests pin Word's line spaci
 - D25: extra line spacing goes under the text. D27: `Toolbar`.
 - `demo/minimal.html` is the smallest embedding: engine, fonts, `EditorView`, `Toolbar`.
 
+## M23 — Opening Word files (.docx import) ✅
+`crates/opendox-import/tests/docx.rs`: what our export writes comes back equal (text, every
+character and paragraph format, lists, tables, pictures, fields, notes, comments, page setup);
+a file saved by Word itself; hand-made cases for styles, numbering, breaks, sections, fields,
+tracked changes, merged and nested tables, old-style pictures; damaged, hostile and deeply
+nested files fail without panicking. `npm run e2e:import` opens files through the demo's button.
+- D28: `Content` + `Document::replace_content`, `opendox-import`, `Editor.import_docx`,
+  `EditorView.importDocx` (throws `DocxError`, returns the list of changes).
+- The demo's Open button, with the list of what changed in both languages.
+
 ## Known debt
+- Server load (`cargo run --release -p opendox-server --example load`, one core of a Ryzen 5
+  3600X, SQLite on an SSD, 20-page documents, 3 people in each, one typing 5 keys a second):
+  50 documents use 12% of the core and 36 MB, edits arrive in 1–2 ms; at 100 documents the slow
+  5% take 0.8 s and at 200 it falls seconds behind, with the CPU at 15–19%. The limit is
+  SQLite, which flushes the disk for every edit under one lock. Its write-ahead log did the same
+  inserts about 6 times faster side by side (1.6 ms against 9.8 ms each, still flushing every
+  one), at the cost of two more files next to the database to back up. Not measured with
+  PostgreSQL or MySQL.
+- .docx import: no merged cells, cell colours, borders, column widths, tab stops, custom
+  numbering, text boxes or sections (the editor has none of them; all reported). GIF, BMP, TIFF,
+  EMF, WMF and SVG pictures are left out. Comment replies our own export wrote come back as part
+  of the comment's text, because the export writes them that way. Conditional table style
+  formatting (a bold first row) isn't applied. Heading 6 is always italic. A document whose font
+  isn't registered shows in the default font but keeps its name.
 - Toolbar: no arrow-key movement between buttons (Tab reaches every one), though `role=toolbar`
   suggests it.
 - Images: wrapped text uses one side only (the wider one). No cropping, no "fix position on

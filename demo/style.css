@@ -1387,6 +1387,19 @@ body.panel-open #pages {
   font-weight: 600;
   color: var(--ink);
 }
+.modal-text,
+.modal-list {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.modal-list {
+  margin: 0.75rem 0 0;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.modal-list li + li {
+  margin-top: 0.375rem;
+}
 .modal-footer {
   display: flex;
   justify-content: flex-end;

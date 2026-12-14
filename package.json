@@ -18,6 +18,7 @@
     "e2e:editing": "node scripts/e2e-editing.mjs",
     "e2e:comments": "node scripts/e2e-comments.mjs",
     "e2e:footnotes": "node scripts/e2e-footnotes.mjs",
+    "e2e:import": "node scripts/e2e-import.mjs",
     "e2e:toolbar": "node scripts/e2e-toolbar.mjs",
     "sync-server": "cargo run -p opendox-server --release --",
     "setup-db": "cargo run -p opendox-server --release -- setup-db",

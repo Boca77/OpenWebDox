@@ -1,12 +1,12 @@
-# Handoff — what's next (2026-12-14)
+# Handoff — what's next (2026-12-15)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D27) before changing anything. This file is the short version: where things stand, what to
+(D1–D28) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M22 are done. At the last stop everything was green: `cargo test --workspace`
+Milestones M0–M23 are done. At the last stop everything was green: `cargo test --workspace`
 (305 tests), clippy, fmt, and every browser suite (e2e, images, lists, formats, pages, editing,
 comments, footnotes, collab).
 
@@ -17,6 +17,7 @@ comments, footnotes, collab).
 | Sync (`opendox-sync`, `opendox-server`) | WebSocket hub, storage in PostgreSQL/MySQL/SQLite + compaction, offline merge, remote carets, export endpoint |
 | Editor (`packages/editor`) | canvas renderer, IME, selection, formatting shortcuts, collaboration |
 | Export (`opendox-export`) | print-exact PDF from layout; .docx from the model |
+| Import (`opendox-import`) | .docx into the model, with a list of what had to change |
 
 Images (M9, D13) are built: in line / wrap / break / behind / in front, resize, squish,
 rotate, drag, recolor, adjustments, alt text, PDF and .docx export. `npm run e2e:images`.
@@ -68,8 +69,12 @@ real databases if `OPENDOX_TEST_POSTGRES_URL` / `OPENDOX_TEST_MYSQL_URL` were se
 The toolbar (M22, D27) is `Toolbar` in `packages/editor`; the demo uses it with its own classes
 (`theme: false`), `demo/minimal.html` shows the default look. `npm run e2e:toolbar`.
 
-Not built: suggestions (tracked changes), bidi caret movement, colour emoji, .docx import,
-an accessible (screen-reader) mirror of the canvas.
+Opening Word files (M23, D28) is built: `EditorView.importDocx(bytes)`, the demo's Open button.
+`npm run e2e:import`. `tests/files/word.docx` in the crate was saved by Word with personal
+details removed; check `docProps` and comment authors before adding others.
+
+Not built: suggestions (tracked changes), bidi caret movement, colour emoji, an accessible
+(screen-reader) mirror of the canvas.
 
 ## How to run and verify
 
@@ -87,12 +92,13 @@ Checking exports by hand (not in CI):
 - PDF render: `pip install --target <scratch dir> pymupdf`, then render with `pymupdf`.
 - .docx: Microsoft Word is installed; drive it from PowerShell with
   `New-Object -ComObject Word.Application` (open read-only, inspect, `ExportAsFixedFormat` to
-  PDF). Always `Quit()` in a `finally`.
+  PDF). Always quit in a `finally`, as `$w.Quit([ref]0)`: a plain `Quit(0)` throws and leaves
+  Word running unseen.
 
 ## Next, in priority order
 
 The owner's goal is a v1 (D26): an embeddable library plus a self-hosted server. In order:
-.docx import; a screen-reader mirror of the canvas; settle what else moves from `demo/` into
+a screen-reader mirror of the canvas; settle what else moves from `demo/` into
 `packages/editor` (comment cards, outline, link bubble, image panel); publishable packages
 (versions are 0.0.0, crates `publish = false`, the npm package doesn't ship the wasm); README
 and API docs; CI running cargo, the browser suites and the PostgreSQL/MySQL storage tests;

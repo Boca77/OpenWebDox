@@ -31,6 +31,8 @@ pdf-writer = "0.15.0"
 subsetter = "0.2.6"
 miniz_oxide = "0.9.1"
 png = "0.18.1"
+# Reads the XML inside .docx files on import (pure Rust, no recursion, entities limited).
+roxmltree = "0.21.3"
 zune-jpeg = "0.5"
 zune-core = "0.5"
 # Reads PDFs back in export tests.
@@ -47,6 +49,7 @@ opendox-model = { path = "crates/opendox-model" }
 opendox-layout = { path = "crates/opendox-layout" }
 opendox-sync = { path = "crates/opendox-sync" }
 opendox-export = { path = "crates/opendox-export" }
+opendox-import = { path = "crates/opendox-import" }
 opendox-wasm = { path = "crates/opendox-wasm" }
 
 # Browser build (`npm run build:wasm`): smaller download for ~8% slower keystrokes (measured).

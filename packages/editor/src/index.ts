@@ -3,6 +3,8 @@ export { adjust, prepareImage, RECOLORS, WRAP_MODES } from "./images.js";
 export type { ImageProps, PreparedImage, Recolor, WrapMode } from "./images.js";
 export type { LayoutSource, RenderStats } from "./renderer.js";
 export { EditorView } from "./view.js";
+export { DocxError } from "./docx.js";
+export type { DocxErrorCode, DocxWarning } from "./docx.js";
 export { htmlToClip } from "./clipboard.js";
 export type {
   Alignment,

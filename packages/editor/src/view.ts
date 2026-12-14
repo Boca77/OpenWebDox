@@ -1,4 +1,5 @@
 import { htmlToClip } from "./clipboard.js";
+import { DocxError, type DocxErrorCode, type DocxWarning } from "./docx.js";
 import { OBJECT_STRIDE, PageRenderer, type LayoutSource, type RenderStats } from "./renderer.js";
 import {
   parseProps,
@@ -23,6 +24,7 @@ export interface EditorEngine extends LayoutSource {
   copy_html(start: number, end: number): string;
   /** Pastes clipboard JSON at `pos`; returns the caret after it. */
   paste(pos: number, json: string): number;
+  import_docx(bytes: Uint8Array): string;
   /** Comments the range; returns the new comment's id. `created`: ms since the epoch. */
   add_comment(anchor: number, focus: number, author: string, text: string, created: number): string;
   reply_comment(id: string, author: string, text: string, created: number): void;
@@ -605,6 +607,27 @@ export class EditorView {
     }[command]();
     this.collapseTo(to, false);
     this.edited();
+  }
+
+  // --- files -----------------------------------------------------------------------------
+
+  /**
+   * Replaces the whole document with a Word (.docx) file's content. One undo step, for
+   * everyone editing. Returns what couldn't be brought in as it was, for telling the person
+   * what to check; throws a {@link DocxError}, with nothing changed, if it can't be read.
+   */
+  importDocx(file: ArrayBuffer | Uint8Array): DocxWarning[] {
+    let warnings: string;
+    try {
+      warnings = this.engine.import_docx(file instanceof Uint8Array ? file : new Uint8Array(file));
+    } catch (e) {
+      const [, code, message] = /^([a-z-]+): (.*)$/s.exec((e as Error).message) ?? [];
+      throw code ? new DocxError(code as DocxErrorCode, message) : e;
+    }
+    this.image = null;
+    this.collapseTo(0, false);
+    this.edited();
+    return JSON.parse(warnings) as DocxWarning[];
   }
 
   // --- images ----------------------------------------------------------------------------

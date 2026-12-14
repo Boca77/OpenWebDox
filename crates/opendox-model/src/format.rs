@@ -858,6 +858,36 @@ pub(crate) fn mark_paragraph(
     Ok(())
 }
 
+/// Marks freshly inserted text: only what differs from the defaults, as there's nothing to
+/// remove. Far fewer operations than [`Document::set_char_format`] for a whole document.
+pub(crate) fn mark_new_text(
+    text: &LoroText,
+    range: Range<usize>,
+    f: &CharFormat,
+) -> Result<(), ModelError> {
+    let plain = CharFormat::default().changes();
+    for change in f.changes() {
+        if !plain.contains(&change) {
+            apply_change(text, range.clone(), &change)?;
+        }
+    }
+    Ok(())
+}
+
+/// As [`mark_paragraph`] for a line break that was just inserted.
+pub(crate) fn mark_new_paragraph(
+    text: &LoroText,
+    i: usize,
+    f: ParagraphFormat,
+) -> Result<(), ModelError> {
+    for (key, value) in f.to_attrs() {
+        if let Some(v) = value {
+            text.mark(i..i + 1, key, v).map_err(crdt)?;
+        }
+    }
+    Ok(())
+}
+
 fn apply_change(
     text: &LoroText,
     range: Range<usize>,

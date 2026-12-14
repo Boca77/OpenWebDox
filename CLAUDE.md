@@ -21,6 +21,7 @@ crates/
   opendox-wasm     wasm-bindgen bindings for model + layout + sync
   opendox-server   WebSocket sync server (axum), storage trait, SQLite adapter
   opendox-export   PDF (from layout, print-exact) and .docx (from the model) export
+  opendox-import   .docx import into plain `Content` the model writes in one change
 packages/
   editor           TS: canvas renderer, input (hidden textarea, IME), selection, collaboration
 demo/              dev harness page (plain ES modules, no bundler)
@@ -79,6 +80,7 @@ npm run e2e:pages      # page breaks, page setup, header/footer, page numbers, e
 npm run e2e:editing    # word movement/deletion, multi-click selection, copy/cut/paste (needs serve)
 npm run e2e:comments   # comments: add, card placement, highlight, reply, resolve, delete (needs serve)
 npm run e2e:footnotes  # footnotes: shortcut, toolbar, foot of page, click to jump, delete, exports (needs serve)
+npm run e2e:import     # opening Word files: button, undo, list of changes, bad files (needs serve)
 npm run e2e:toolbar    # the package's Toolbar with its default look, on demo/minimal.html (needs serve)
 npm run sync-server    # sync server at ws://127.0.0.1:5175 (SQLite in the temp folder; --memory)
 npm run e2e:collab     # two-tab collaboration checks (needs serve + sync-server running)

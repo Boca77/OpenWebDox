@@ -11,6 +11,7 @@
 
 mod clipboard;
 mod comments;
+mod content;
 mod document;
 mod error;
 mod footnote;
@@ -27,6 +28,9 @@ mod table;
 
 pub use clipboard::{Clip, ClipList, ClipParagraph, ClipRun};
 pub use comments::{Comment, Reply};
+pub use content::{
+    CommentEnd, Content, ContentBlock, ContentComment, ContentObject, ContentParagraph,
+};
 pub use document::{Anchor, Document, Paragraph, Version};
 pub use error::ModelError;
 pub use format::{
