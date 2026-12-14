@@ -1,0 +1,65 @@
+# Builds the sync server for Linux, macOS and Windows and attaches the archives to a GitHub
+# release. Runs when a tag like `server-v0.1.0` is pushed. Each archive holds the binary,
+# the fonts PDF exports need and the SQL schemas.
+name: server release
+
+on:
+  push:
+    tags: ["server-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04 so the binary runs on older glibc too.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: opendox-server }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: opendox-server }
+          - { os: macos-14, target: aarch64-apple-darwin, exe: opendox-server }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: opendox-server.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked -p opendox-server --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          name=opendox-server-${GITHUB_REF_NAME#server-}-${{ matrix.target }}
+          mkdir -p "$name/fonts" "$name/sql"
+          cp target/${{ matrix.target }}/release/${{ matrix.exe }} "$name/"
+          cp fonts/noto/*.ttf fonts/noto/OFL.txt "$name/fonts/"
+          cp crates/opendox-server/sql/*.sql "$name/sql/"
+          cp LICENSE docs/self-hosting.md "$name/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "$name.zip" "$name" > /dev/null
+            echo "ASSET=$name.zip" >> "$GITHUB_ENV"
+          else
+            tar czf "$name.tar.gz" "$name"
+            echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/server-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

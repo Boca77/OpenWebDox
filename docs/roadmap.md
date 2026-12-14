@@ -302,6 +302,22 @@ the other tab.
   `delete_footnote`. Demo: Insert footnote button.
 - Export: PDF draws notes from layout; .docx writes Word footnotes.
 
+## M21 — Self-hosting the server ✅
+`cargo test -p opendox-server` serves over real HTTP and checks `/health`, that exports need a
+token for that document, text/.docx/PDF exports (the PDF parsed back), 404/400/501 answers,
+and runs every storage test against SQLite and memory, plus PostgreSQL and MySQL when
+`OPENDOX_TEST_POSTGRES_URL` / `OPENDOX_TEST_MYSQL_URL` are set (each run uses its own
+document-id prefix, so a shared test database is fine): setup twice, reconnect, ~1 MB
+snapshots.
+- D24. Storage from `DATABASE_URL`: PostgreSQL, MySQL/MariaDB (sqlx, rustls) or SQLite.
+- `opendox-server setup-db` / `npm run setup-db` creates the tables; `schema postgres|mysql`
+  prints them; `issue DOC view|edit SECONDS` prints a token. Every flag also reads an
+  environment variable.
+- `GET /doc/{id}/export?format=pdf|docx|txt` for backends; `GET /health`.
+- `Dockerfile` (with Noto fonts), `deploy/compose.{postgres,mysql}.yml`, release workflow for
+  Linux/macOS/Windows binaries on `server-v*` tags. Guide: `docs/self-hosting.md` (PHP and
+  Node token snippets).
+
 ## Known debt
 - Images: wrapped text uses one side only (the wider one). No cropping, no "fix position on
   page" (positioned images always move with their paragraph), no image margins setting, no
@@ -412,6 +428,14 @@ the other tab.
   symbols or roman numerals), no endnotes. Images in notes are laid out in line. Clicking a
   reference's number jumps to the note even when the click was meant to place the caret
   there; a click just beside it places the caret as usual.
+
+- Server: `Hub::join_with` holds the rooms lock while it loads a document from storage, so on
+  a network database one slow first open delays every other join. One process per database
+  (rooms live in memory; two servers on one document don't see each other's edits live). A
+  `Collaboration` keeps the token it was made with; an expired token means a new
+  `Collaboration`. The PostgreSQL/MySQL tests need a database and aren't in CI yet. The
+  release workflow and the Dockerfile haven't run yet (first `server-v*` tag / first
+  `docker build`). Server PDFs need the fonts the page uses; CJK fonts aren't in the image.
 
 ## Later
 Bidi caret movement, suggestions (tracked changes), accessibility mirror DOM.

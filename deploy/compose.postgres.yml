@@ -1,0 +1,45 @@
+# opendox sync server with PostgreSQL, everything on your own machine or server.
+#
+#   OPENDOX_SECRET=$(openssl rand -hex 32) docker compose -f deploy/compose.postgres.yml up -d
+#
+# `setup-db` runs once before the server starts and creates the opendox_* tables (it does
+# nothing if they exist). To use a PostgreSQL you already run, delete the `db` service and
+# point DATABASE_URL at it.
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: opendox
+      POSTGRES_PASSWORD: opendox
+      POSTGRES_DB: opendox
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "opendox"]
+      interval: 5s
+      retries: 20
+
+  setup-db:
+    build: ..
+    command: setup-db
+    environment:
+      DATABASE_URL: postgres://opendox:opendox@db:5432/opendox
+    depends_on:
+      db:
+        condition: service_healthy
+
+  opendox:
+    build: ..
+    ports:
+      - "5175:5175"
+    environment:
+      DATABASE_URL: postgres://opendox:opendox@db:5432/opendox
+      OPENDOX_SECRET: ${OPENDOX_SECRET:?set OPENDOX_SECRET to 32+ random characters}
+    depends_on:
+      setup-db:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -210,19 +210,48 @@ impl Hub {
         Ok(())
     }
 
-    /// Removes a client. The last one out closes the room, compacting it first.
-    pub fn leave(&self, s: Session) -> Result<(), HubError> {
+    /// Removes a client. The last one out closes the room, compacting it first. Messages
+    /// received for the session afterwards are refused with [`HubError::Disconnected`].
+    pub fn leave(&self, s: &Session) -> Result<(), HubError> {
         let mut rooms = lock(&self.rooms);
         let mut room = lock(&s.room);
         room.remove(s.client);
         if !room.clients.is_empty() {
             return Ok(());
         }
-        rooms.remove(&s.doc);
+        // Only this session's room: a second `leave` mustn't close a newer room for the doc.
+        if rooms.get(&s.doc).is_some_and(|r| Arc::ptr_eq(r, &s.room)) {
+            rooms.remove(&s.doc);
+        }
         if room.uncompacted > 0 {
             self.compact(&s.doc, &mut room)?;
         }
         Ok(())
+    }
+
+    /// The document's current state as a snapshot (what [`opendox_model::Document::import`]
+    /// takes), for exports: from memory if someone has it open, else from storage. `None` if
+    /// the document has never been written.
+    pub fn document_state(&self, doc: &str) -> Result<Option<Vec<u8>>, HubError> {
+        if !valid_doc_id(doc) {
+            return Err(HubError::BadDocId);
+        }
+        let open = lock(&self.rooms).get(doc).cloned();
+        if let Some(room) = open {
+            return Ok(Some(lock(&room).doc.export_snapshot()?));
+        }
+        let stored = self.storage.load(doc)?;
+        if stored.snapshot.is_none() && stored.updates.is_empty() {
+            return Ok(None);
+        }
+        let d = Document::new();
+        if let Some(s) = &stored.snapshot {
+            d.import(s)?;
+        }
+        for (_, u) in &stored.updates {
+            d.import(u)?;
+        }
+        Ok(Some(d.export_snapshot()?))
     }
 
     /// Number of documents currently open.

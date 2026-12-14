@@ -1,0 +1,47 @@
+# opendox sync server with MySQL (or MariaDB: swap the image for mariadb:11 and the
+# MYSQL_* variables for MARIADB_*), everything on your own machine or server.
+#
+#   OPENDOX_SECRET=$(openssl rand -hex 32) docker compose -f deploy/compose.mysql.yml up -d
+#
+# `setup-db` runs once before the server starts and creates the opendox_* tables (it does
+# nothing if they exist). To use a MySQL you already run, delete the `db` service and point
+# DATABASE_URL at it.
+
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: opendox-root
+      MYSQL_USER: opendox
+      MYSQL_PASSWORD: opendox
+      MYSQL_DATABASE: opendox
+    volumes:
+      - mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uopendox", "-popendox"]
+      interval: 5s
+      retries: 30
+
+  setup-db:
+    build: ..
+    command: setup-db
+    environment:
+      DATABASE_URL: mysql://opendox:opendox@db:3306/opendox
+    depends_on:
+      db:
+        condition: service_healthy
+
+  opendox:
+    build: ..
+    ports:
+      - "5175:5175"
+    environment:
+      DATABASE_URL: mysql://opendox:opendox@db:3306/opendox
+      OPENDOX_SECRET: ${OPENDOX_SECRET:?set OPENDOX_SECRET to 32+ random characters}
+    depends_on:
+      setup-db:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  mysqldata:

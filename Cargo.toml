@@ -40,10 +40,14 @@ tokio-tungstenite = "0.29.0"
 # Signed access tokens for the sync server (RustCrypto).
 hmac = "0.12.1"
 sha2 = "0.10.9"
+# PostgreSQL and MySQL/MariaDB storage for the sync server: async drivers, TLS through rustls
+# with ring and the Mozilla root certificates (no OpenSSL or system certificates needed).
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki"] }
 opendox-model = { path = "crates/opendox-model" }
 opendox-layout = { path = "crates/opendox-layout" }
 opendox-sync = { path = "crates/opendox-sync" }
 opendox-export = { path = "crates/opendox-export" }
+opendox-wasm = { path = "crates/opendox-wasm" }
 
 # Browser build (`npm run build:wasm`): smaller download for ~8% slower keystrokes (measured).
 # "z" was smaller still but ~65% slower. The native server keeps plain `release`.

@@ -16,9 +16,22 @@ futures-util.workspace = true
 rusqlite.workspace = true
 hmac.workspace = true
 sha2.workspace = true
+sqlx = { workspace = true, optional = true }
+# The editor engine, natively: lays documents out exactly as the browser does, for exports.
+opendox-wasm = { workspace = true, optional = true }
+
+[features]
+default = ["postgres", "mysql", "export"]
+# PostgreSQL storage (`postgres://…`).
+postgres = ["dep:sqlx", "sqlx/postgres"]
+# MySQL / MariaDB storage (`mysql://…`, `mariadb://…`).
+mysql = ["dep:sqlx", "sqlx/mysql"]
+# `GET /doc/{id}/export` as PDF (needs fonts), .docx or plain text.
+export = ["dep:opendox-wasm"]
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
+lopdf.workspace = true
 
 [lints]
 workspace = true

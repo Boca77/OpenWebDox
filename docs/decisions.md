@@ -351,5 +351,25 @@ only).
   browser checks and the editor's caret-into-view logic rely on it), and the panel's recessed
   edge is drawn as a fixed frame instead.
 
+## D24 — Self-hosted storage: the adopter's own PostgreSQL, MySQL or SQLite (2026-12-14)
+- Documents live only in the adopter's database; the project runs no service. The server
+  picks the store from one URL (`DATABASE_URL`): `postgres://`, `mysql://`/`mariadb://` or
+  `sqlite:`. Tables are prefixed `opendox_` so they can share an existing database.
+- Tables are created by an explicit `setup-db` command (also `npm run setup-db`, and a
+  one-shot service in the compose examples), not an install hook: installs run in CI and
+  image builds with no database. `schema postgres|mysql` prints the SQL for teams that run
+  their own migrations. A schema version row makes a newer server refuse an old schema rather
+  than guess.
+- sqlx with rustls (ring + bundled Mozilla roots): no OpenSSL or system certificates, so one
+  static-ish binary and a slim image. The `Storage` trait stays synchronous; the SQL stores
+  drive sqlx on a private one-thread runtime and the server calls the hub from
+  `spawn_blocking`. Rejected for now: an async `Storage` trait (bigger change to the hub, and
+  SQLite is synchronous anyway).
+- Backends read documents through `GET /doc/{id}/export?format=pdf|docx|txt` with the same
+  tokens, laid out by the same engine (`opendox-wasm` built natively). The blobs in the tables
+  are Loro state and stay private to the server.
+- Rejected: an npm `postinstall` that creates tables; storing documents as JSON/HTML columns
+  (lossy, and a second format to keep in step with the CRDT).
+
 ## Open
 - Colour emoji rendering.

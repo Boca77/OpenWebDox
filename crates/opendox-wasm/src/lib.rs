@@ -4,7 +4,7 @@
 //! Positions passed in from JS are **flat positions** (see `opendox_model::Outline`): one number
 //! per caret position, counting body text and table cells together in reading order.
 
-use opendox_export::{DocxOptions, ExportImage, PdfHeading, PdfInfo, PdfLink};
+use opendox_export::{DocxOptions, ExportError, ExportImage, PdfHeading, PdfInfo, PdfLink};
 use opendox_layout::{
     BlockInput, DecorationKind, FontId, FontLibrary, Layer, LayoutEngine, Marker, NoteInput,
     ObjectInput, ObjectMode, PageGeometry, Paginator, ParagraphInput, ParagraphStyle, StyleSpan,
@@ -1168,84 +1168,13 @@ impl Editor {
     /// The document as a PDF, page for page as the editor lays it out, with the fonts
     /// embedded. `title` goes in the PDF's metadata (empty for none).
     pub fn export_pdf(&mut self, title: &str) -> Result<Vec<u8>, JsError> {
-        self.layout();
-        let texts: Vec<&str> = self.outline.slots.iter().map(|s| s.text.as_str()).collect();
-        let files: Vec<Option<(ImageData, ImageProps)>> = self
-            .object_ids
-            .iter()
-            .map(|id| Some((self.doc.image_data(id)?, self.doc.image_props(id)?)))
-            .collect();
-        let images: Vec<Option<ExportImage>> = files
-            .iter()
-            .map(|f| {
-                f.as_ref().map(|(d, p)| ExportImage {
-                    data: &d.bytes,
-                    mime: &d.mime,
-                    recolor: p.recolor,
-                    brightness: p.brightness,
-                    contrast: p.contrast,
-                    transparency: p.transparency,
-                    alt: &p.alt,
-                })
-            })
-            .collect();
-        // Links by paragraph and byte range, from the formats of the layout just done.
-        let mut links: Vec<PdfLink> = Vec::new();
-        for (i, (slot, f)) in self.outline.slots.iter().zip(&self.formats).enumerate() {
-            let byte = |c: usize| {
-                slot.text
-                    .char_indices()
-                    .nth(c)
-                    .map_or(slot.text.len(), |(b, _)| b)
-            };
-            for r in &f.runs {
-                if let Some(url) = &r.format.link {
-                    links.push(PdfLink {
-                        paragraph: i,
-                        bytes: byte(r.range.start)..byte(r.range.end),
-                        url,
-                    });
-                }
-            }
-        }
-        let headings: Vec<PdfHeading> = self
-            .outline
-            .slots
-            .iter()
-            .zip(&self.formats)
-            .enumerate()
-            .filter_map(|(i, (slot, f))| {
-                Some(PdfHeading {
-                    paragraph: i,
-                    level: f.paragraph.style.outline_level()?,
-                    title: &slot.text,
-                })
-            })
-            .collect();
-        let info = PdfInfo {
-            title: (!title.is_empty()).then_some(title),
-            images: &images,
-            links: &links,
-            headings: &headings,
-        };
-        Ok(opendox_export::pdf(
-            &self.paginator,
-            self.engine.fonts(),
-            &texts,
-            &info,
-        )?)
+        Ok(self.pdf_bytes(title)?)
     }
 
     /// The document as a Word (.docx) file: text, formatting, tables and page setup. Word
     /// lays it out itself, so line breaks may differ; fonts are referenced by name.
     pub fn export_docx(&self, title: &str) -> Result<Vec<u8>, JsError> {
-        let options = DocxOptions {
-            default_font: &self.style.font_family,
-            default_size: self.style.font_size,
-            page: *self.paginator.geometry(),
-            title: (!title.is_empty()).then_some(title),
-        };
-        Ok(opendox_export::docx(&self.doc, &options)?)
+        Ok(self.docx_bytes(title)?)
     }
 
     // --- collaboration --------------------------------------------------------------------
@@ -1883,6 +1812,92 @@ impl Editor {
             out.extend_from_slice(&[r.page as f32, r.x, r.y, r.width, r.height]);
         }
         out
+    }
+}
+
+/// For native callers such as the sync server's exports: the same work as the wasm-bindgen
+/// methods, with Rust errors. A `JsError` can only be made inside a browser, so native code
+/// must not reach those methods' error paths.
+impl Editor {
+    /// Merges a saved state or snapshot into the document (see `load_state`).
+    pub fn load_snapshot(&mut self, bytes: &[u8]) -> Result<(), opendox_model::ModelError> {
+        self.doc.import(bytes)
+    }
+
+    /// The document as a PDF, as `export_pdf` makes it.
+    pub fn pdf_bytes(&mut self, title: &str) -> Result<Vec<u8>, ExportError> {
+        self.layout();
+        let texts: Vec<&str> = self.outline.slots.iter().map(|s| s.text.as_str()).collect();
+        let files: Vec<Option<(ImageData, ImageProps)>> = self
+            .object_ids
+            .iter()
+            .map(|id| Some((self.doc.image_data(id)?, self.doc.image_props(id)?)))
+            .collect();
+        let images: Vec<Option<ExportImage>> = files
+            .iter()
+            .map(|f| {
+                f.as_ref().map(|(d, p)| ExportImage {
+                    data: &d.bytes,
+                    mime: &d.mime,
+                    recolor: p.recolor,
+                    brightness: p.brightness,
+                    contrast: p.contrast,
+                    transparency: p.transparency,
+                    alt: &p.alt,
+                })
+            })
+            .collect();
+        // Links by paragraph and byte range, from the formats of the layout just done.
+        let mut links: Vec<PdfLink> = Vec::new();
+        for (i, (slot, f)) in self.outline.slots.iter().zip(&self.formats).enumerate() {
+            let byte = |c: usize| {
+                slot.text
+                    .char_indices()
+                    .nth(c)
+                    .map_or(slot.text.len(), |(b, _)| b)
+            };
+            for r in &f.runs {
+                if let Some(url) = &r.format.link {
+                    links.push(PdfLink {
+                        paragraph: i,
+                        bytes: byte(r.range.start)..byte(r.range.end),
+                        url,
+                    });
+                }
+            }
+        }
+        let headings: Vec<PdfHeading> = self
+            .outline
+            .slots
+            .iter()
+            .zip(&self.formats)
+            .enumerate()
+            .filter_map(|(i, (slot, f))| {
+                Some(PdfHeading {
+                    paragraph: i,
+                    level: f.paragraph.style.outline_level()?,
+                    title: &slot.text,
+                })
+            })
+            .collect();
+        let info = PdfInfo {
+            title: (!title.is_empty()).then_some(title),
+            images: &images,
+            links: &links,
+            headings: &headings,
+        };
+        opendox_export::pdf(&self.paginator, self.engine.fonts(), &texts, &info)
+    }
+
+    /// The document as a Word file, as `export_docx` makes it.
+    pub fn docx_bytes(&self, title: &str) -> Result<Vec<u8>, ExportError> {
+        let options = DocxOptions {
+            default_font: &self.style.font_family,
+            default_size: self.style.font_size,
+            page: *self.paginator.geometry(),
+            title: (!title.is_empty()).then_some(title),
+        };
+        opendox_export::docx(&self.doc, &options)
     }
 }
 

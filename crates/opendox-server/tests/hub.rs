@@ -43,7 +43,7 @@ impl Peer {
 
     fn disconnect(&mut self, hub: &Hub) {
         if let Some((s, _)) = self.conn.take() {
-            hub.leave(s).unwrap();
+            hub.leave(&s).unwrap();
         }
         self.sync.disconnected();
     }

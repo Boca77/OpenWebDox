@@ -19,6 +19,8 @@
     "e2e:comments": "node scripts/e2e-comments.mjs",
     "e2e:footnotes": "node scripts/e2e-footnotes.mjs",
     "sync-server": "cargo run -p opendox-server --release --",
+    "setup-db": "cargo run -p opendox-server --release -- setup-db",
+    "db-schema": "cargo run -p opendox-server --release -- schema",
     "e2e:collab": "node scripts/e2e-collab.mjs"
   }
 }

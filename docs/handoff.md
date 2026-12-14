@@ -1,12 +1,12 @@
 # Handoff — what's next (2026-12-14)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D23) before changing anything. This file is the short version: where things stand, what to
+(D1–D24) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M20 are done. At the last stop everything was green: `cargo test --workspace`
+Milestones M0–M21 are done. At the last stop everything was green: `cargo test --workspace`
 (305 tests), clippy, fmt, and every browser suite (e2e, images, lists, formats, pages, editing,
 comments, footnotes, collab).
 
@@ -14,7 +14,7 @@ comments, footnotes, collab).
 |---|---|
 | Model (`opendox-model`) | Loro CRDT: text, tables, char marks, paragraph formats, local undo |
 | Layout (`opendox-layout`) | parley shaping, UAX #14 breaking, pagination, tables split across pages, alignment/justify, spacing |
-| Sync (`opendox-sync`, `opendox-server`) | WebSocket hub, SQLite storage + compaction, offline merge, remote carets |
+| Sync (`opendox-sync`, `opendox-server`) | WebSocket hub, storage in PostgreSQL/MySQL/SQLite + compaction, offline merge, remote carets, export endpoint |
 | Editor (`packages/editor`) | canvas renderer, IME, selection, formatting shortcuts, collaboration |
 | Export (`opendox-export`) | print-exact PDF from layout; .docx from the model |
 
@@ -40,7 +40,7 @@ apps). `npm run e2e:editing`.
 
 Access control and the offline copy (M16, D19) are built: signed tokens, view-only mode,
 IndexedDB copy of shared documents. Run the server with `--secret` (or `OPENDOX_SECRET`) and
-issue tokens with `--issue DOC view|edit SECONDS`.
+issue tokens with `opendox-server issue DOC view|edit SECONDS`.
 
 Emoji and CJK (M18, D20) render: Noto Emoji bundled; CJK fonts via `npm run fetch-fonts`
 (git-ignored), loaded on demand by the demo from `missing_chars()`.
@@ -58,6 +58,12 @@ outside the repo): Golos Text, light/dark (`?theme=dark`, or the moon button, st
 selects are drawn as menus by `demo/ui.js` over hidden native selects, which stay the source of
 truth (tests set their `value` directly). Tests read state attributes (`data-state`,
 `data-mode`), not translated words; `e2e:comments` runs with `?lang=en`.
+
+Self-hosting (M21, D24) is built: the server stores documents in the adopter's PostgreSQL,
+MySQL/MariaDB or SQLite (`DATABASE_URL`), `setup-db` creates the tables, every flag has an
+environment variable, `/doc/{id}/export` gives backends PDF/.docx/text, Dockerfile and compose
+examples in `deploy/`. Guide: `docs/self-hosting.md`. The SQL stores were only tested against
+real databases if `OPENDOX_TEST_POSTGRES_URL` / `OPENDOX_TEST_MYSQL_URL` were set (see M21).
 
 Not built: suggestions (tracked changes), bidi caret movement, colour emoji, .docx import,
 an accessible (screen-reader) mirror of the canvas.

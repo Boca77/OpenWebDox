@@ -81,7 +81,12 @@ npm run e2e:comments   # comments: add, card placement, highlight, reply, resolv
 npm run e2e:footnotes  # footnotes: shortcut, toolbar, foot of page, click to jump, delete, exports (needs serve)
 npm run sync-server    # sync server at ws://127.0.0.1:5175 (SQLite in the temp folder; --memory)
 npm run e2e:collab     # two-tab collaboration checks (needs serve + sync-server running)
+npm run setup-db -- --database-url URL   # create the opendox_* tables (PostgreSQL/MySQL)
 ```
+
+Self-hosting the server: `docs/self-hosting.md`. SQL storage tests run only with
+`OPENDOX_TEST_POSTGRES_URL` / `OPENDOX_TEST_MYSQL_URL` set (a database they may create tables
+in); without them PostgreSQL and MySQL are skipped silently.
 
 Collaborative demo: open `http://127.0.0.1:5174/demo/?doc=<any-id>` in two tabs.
 

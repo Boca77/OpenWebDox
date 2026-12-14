@@ -1,0 +1,7 @@
+# The image builds only the server: Cargo files, crates/ and fonts/.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!fonts/noto/*.ttf
+!fonts/noto/OFL.txt
