@@ -24,3 +24,5 @@ export { Collaboration } from "./collab.js";
 export { LocalCopy } from "./offline.js";
 export type { StateEngine } from "./offline.js";
 export type { CollaborationOptions, ConnectionState, Peer, SyncEngine } from "./collab.js";
+export { Toolbar, TOOLBAR_STRINGS } from "./toolbar.js";
+export type { ToolbarClasses, ToolbarOptions, ToolbarStringKey } from "./toolbar.js";

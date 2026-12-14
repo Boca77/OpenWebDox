@@ -318,7 +318,18 @@ snapshots.
   Linux/macOS/Windows binaries on `server-v*` tags. Guide: `docs/self-hosting.md` (PHP and
   Node token snippets).
 
+## M22 — Toolbar in the editor package, Word line spacing ✅
+`npm run e2e:toolbar` drives the package's own toolbar with its default look on
+`demo/minimal.html`: panels start closed, open inside the window, and close on Escape; bold,
+style, size and Ctrl+K act on the text and follow the caret; view-only locks and unlocks every
+control; two toolbars share a page without duplicate ids; `destroy()` cleans up. The other
+suites drive the same class through the demo. Layout tests pin Word's line spacing.
+- D25: extra line spacing goes under the text. D27: `Toolbar`.
+- `demo/minimal.html` is the smallest embedding: engine, fonts, `EditorView`, `Toolbar`.
+
 ## Known debt
+- Toolbar: no arrow-key movement between buttons (Tab reaches every one), though `role=toolbar`
+  suggests it.
 - Images: wrapped text uses one side only (the wider one). No cropping, no "fix position on
   page" (positioned images always move with their paragraph), no image margins setting, no
   copy/paste of images inside the editor (pasted text drops them), no alt text in the PDF

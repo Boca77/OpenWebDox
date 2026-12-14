@@ -172,6 +172,38 @@ fn line_spacing_multiplies_line_height() {
     assert!(approx(double.height, 2.0 * single.height, 0.01));
 }
 
+/// Word, measured (D25): 1.5×, double and triple spacing leave the first baseline where single
+/// spacing puts it and step lines by the multiple, so all the extra space is under the text.
+#[test]
+fn line_spacing_puts_the_extra_space_below_the_text_as_word_does() {
+    let single = styled(LONG, Align::Left, 1.0, 300.0);
+    assert_eq!(single.lines[0].extra_below, 0.0);
+    for spacing in [1.15f32, 1.5, 2.0, 3.0] {
+        let spaced = styled(LONG, Align::Left, spacing, 300.0);
+        for (i, (a, b)) in single.lines.iter().zip(&spaced.lines).enumerate() {
+            let pitch = spacing * LINE_H * i as f32;
+            assert!(
+                approx(b.top, pitch, 0.01),
+                "{spacing}: line {i} top {}",
+                b.top
+            );
+            assert!(
+                approx(b.baseline - b.top, a.baseline - a.top, 0.01),
+                "{spacing}: line {i} baseline {} in a line from {}",
+                b.baseline,
+                b.top
+            );
+            assert!(approx(b.extra_below, (spacing - 1.0) * LINE_H, 0.01));
+            // Glyphs moved with the baseline.
+            let (ga, gb) = (&a.runs[0].glyphs[0], &b.runs[0].glyphs[0]);
+            assert!(approx(gb.y - b.top, ga.y - a.top, 0.01));
+        }
+    }
+    // An empty paragraph's caret sits in the single-spacing part of its line too.
+    let empty = styled("", Align::Left, 2.0, 300.0);
+    assert!(approx(empty.lines[0].extra_below, LINE_H, 0.01));
+}
+
 fn para<'a>(text: &'a str, base: &'a TextStyle, before: f32, after: f32) -> ParagraphInput<'a> {
     ParagraphInput {
         text,

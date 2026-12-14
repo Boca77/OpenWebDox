@@ -371,5 +371,35 @@ only).
 - Rejected: an npm `postinstall` that creates tables; storing documents as JSON/HTML columns
   (lossy, and a second format to keep in step with the CRDT).
 
+## D25 — Line spacing follows Word: the extra space goes under the text (2026-12-14)
+- Owner's call: match Word. Measured in Word (Arial 20 pt, PDF export): at 1.5×, double and
+  triple spacing the first baseline is where single spacing puts it (to 0.1 pt) and lines step
+  by the multiple of the single height. So Word puts all the extra space below each line.
+  (Its "exactly" puts the baseline at 80% of the height; "at least" adds the extra above; we
+  offer neither.)
+- Parley sizes line boxes the CSS way and centres the text in them; layout keeps its line
+  boxes (so heights and page breaks are unchanged) and moves each line's content up by the
+  half parley put above (`word_spacing` in `paragraph.rs`). `Line::extra_below` is the empty
+  space left under the text; carets stop above it, selections still cover the whole line.
+- Lines with a tall in-line image keep parley's placement (the image already fills the top).
+
+## D26 — v1 includes .docx import and a screen-reader layer (2026-12-14)
+- Owner's call. v1 = the embeddable editor (with a ready-made toolbar), the self-hostable
+  server, .docx import, and an accessible mirror of the canvas for screen readers. Packaging
+  and publishing come after those are in.
+
+## D27 — A ready-made toolbar ships in the editor package (2026-12-14)
+- `Toolbar` (`packages/editor/src/toolbar.ts`) renders into an element the app places and only
+  uses `EditorView`'s public methods, so apps with their own UI can leave it out or copy it.
+- Apps restyle it three ways: `--opendox-*` properties, their own class names on every part
+  (`classes`), or no default look at all (`theme: false`). The default rules sit in `:where()`
+  (zero specificity) so any app rule wins. The demo uses the last two; its toolbar is this class.
+- Labels are a flat string table (`TOOLBAR_STRINGS`, English) the app overrides per key.
+- No ids unless the app passes `idPrefix`, so several editors can share a page.
+- What needs app UI stays with the app: the comment and page setup buttons only appear when the
+  app gives them an action. Comment cards, outline, link bubble and image panel stay in `demo/`
+  for now.
+- Icons are Lucide's paths (ISC, credited in the file), matching the demo's.
+
 ## Open
 - Colour emoji rendering.

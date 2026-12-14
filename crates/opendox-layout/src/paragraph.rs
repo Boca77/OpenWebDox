@@ -266,6 +266,9 @@ pub struct Line {
     pub bottom: f32,
     /// Y of the baseline glyphs sit on.
     pub baseline: f32,
+    /// The empty space line spacing adds under the text (0 at single spacing): Word puts
+    /// all of a 1.5× or double line's extra height below its text (D25). Carets stop above it.
+    pub extra_below: f32,
     /// Width of the line's content, including trailing whitespace that hangs past the edge.
     pub advance: f32,
     /// Glyph runs in visual (left-to-right) order.
@@ -539,6 +542,9 @@ impl LayoutEngine {
                 // A style change splits a shaped run into pieces, met one after another in
                 // visual order: the whole run's glyph texts, and how many earlier pieces used.
                 let mut texts: Option<(Range<usize>, Vec<Range<usize>>, usize)> = None;
+                // How far the line's text reaches above and below the baseline at single
+                // spacing: ascent plus half the font's line gap, and the same below.
+                let (mut text_over, mut text_under) = (0.0f32, 0.0f32);
                 for item in line.items() {
                     let g = match item {
                         PositionedLayoutItem::GlyphRun(g) => g,
@@ -554,6 +560,9 @@ impl LayoutEngine {
                         }
                     };
                     let run = g.run();
+                    let fm = run.font_metrics();
+                    text_over = text_over.max(fm.ascent + fm.leading / 2.0);
+                    text_under = text_under.max(fm.descent + fm.leading / 2.0);
                     let key = run.text_range();
                     let (_, all_texts, used) = match &mut texts {
                         Some(t) if t.0 == key => t,
@@ -612,11 +621,31 @@ impl LayoutEngine {
                 for b in &mut boxes {
                     b.object = objects.get(b.object).map_or(usize::MAX, |(i, _)| *i);
                 }
+                let (top, bottom) = (m.block_min_coord, m.block_max_coord);
+                let (shift, extra_below) = word_spacing(
+                    para.line_spacing,
+                    (top, bottom, m.baseline),
+                    text_over,
+                    text_under,
+                    &boxes,
+                );
+                for run in &mut runs {
+                    for g in &mut run.glyphs {
+                        g.y -= shift;
+                    }
+                }
+                for b in &mut boxes {
+                    b.top -= shift;
+                }
+                for d in &mut decorations {
+                    d.y -= shift;
+                }
                 Line {
                     byte_range: line.text_range(),
-                    top: m.block_min_coord,
-                    bottom: m.block_max_coord,
-                    baseline: m.baseline,
+                    top,
+                    bottom,
+                    baseline: m.baseline - shift,
+                    extra_below,
                     advance: m.advance,
                     runs,
                     carets: caret_stops(&line, &box_stops, &placeholders),
@@ -726,6 +755,46 @@ pub fn inline_size(o: &ObjectInput, line_width: f32) -> (f32, f32) {
         1.0
     };
     (w * k, h * k)
+}
+
+/// Where a line's content goes under Word's "multiple" line spacing (D25), as `(shift,
+/// extra_below)`: how far to move the content up, and the empty space then left under it.
+///
+/// Parley sizes the line box as CSS does (`spacing` × the font's height) and centres the text
+/// in it, half the extra space above and half below. Word measured: the first baseline of a
+/// 1.5×, double or triple spaced paragraph sits exactly where single spacing puts it, and
+/// lines step by `spacing` × the single height, so all the extra space is below the text.
+/// The line box stays as parley made it (so line heights and page breaks don't change);
+/// only the content moves up within it. `text_over`/`text_under` are the text's single-
+/// spacing extents (0 for a line with no text); in-line objects reach as high as they are.
+fn word_spacing(
+    spacing: f32,
+    (top, bottom, baseline): (f32, f32, f32),
+    text_over: f32,
+    text_under: f32,
+    boxes: &[LineObject],
+) -> (f32, f32) {
+    if spacing <= 1.0 || bottom <= top {
+        return (0.0, 0.0);
+    }
+    let box_over = boxes
+        .iter()
+        .map(|b| baseline - b.top)
+        .fold(0.0f32, f32::max);
+    let shift = if text_over > 0.0 {
+        (baseline - top) - text_over.max(box_over)
+    } else {
+        // No text on the line (an empty paragraph): its height is `spacing` × the natural
+        // one, half the difference above.
+        (bottom - top) * (1.0 - 1.0 / spacing) / 2.0
+    };
+    let shift = shift.max(0.0);
+    let content_bottom = if text_over > 0.0 {
+        baseline - shift + text_under
+    } else {
+        top + (bottom - top) / spacing
+    };
+    (shift, (bottom - content_bottom).max(0.0))
 }
 
 /// Breaks lines one at a time between `lo..hi` (the first line from `first_x`), giving each

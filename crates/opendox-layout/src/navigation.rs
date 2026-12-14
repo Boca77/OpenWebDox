@@ -138,7 +138,8 @@ impl Paginator {
             page: placed.page,
             x: placed.left + line.caret_x(pos.byte),
             top: placed.top,
-            bottom: placed.bottom,
+            // As tall as the text, not the space line spacing leaves under it (as in Word).
+            bottom: (placed.bottom - line.extra_below).max(placed.top + 1.0),
         })
     }
 

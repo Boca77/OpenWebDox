@@ -1,12 +1,12 @@
 # Handoff — what's next (2026-12-14)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D24) before changing anything. This file is the short version: where things stand, what to
+(D1–D27) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M21 are done. At the last stop everything was green: `cargo test --workspace`
+Milestones M0–M22 are done. At the last stop everything was green: `cargo test --workspace`
 (305 tests), clippy, fmt, and every browser suite (e2e, images, lists, formats, pages, editing,
 comments, footnotes, collab).
 
@@ -65,6 +65,9 @@ environment variable, `/doc/{id}/export` gives backends PDF/.docx/text, Dockerfi
 examples in `deploy/`. Guide: `docs/self-hosting.md`. The SQL stores were only tested against
 real databases if `OPENDOX_TEST_POSTGRES_URL` / `OPENDOX_TEST_MYSQL_URL` were set (see M21).
 
+The toolbar (M22, D27) is `Toolbar` in `packages/editor`; the demo uses it with its own classes
+(`theme: false`), `demo/minimal.html` shows the default look. `npm run e2e:toolbar`.
+
 Not built: suggestions (tracked changes), bidi caret movement, colour emoji, .docx import,
 an accessible (screen-reader) mirror of the canvas.
 
@@ -88,21 +91,19 @@ Checking exports by hand (not in CI):
 
 ## Next, in priority order
 
-The owner's goal is a v1: an embeddable library plus a reference server, out of the demo.
-Release blockers, roughly in order: decide the public API (the toolbar, comment cards, outline
-and panels live in `demo/`, not in `packages/editor`); publishable packages (versions are
-0.0.0, crates `publish = false`, the npm package doesn't ship the wasm); README and API docs;
-CI running cargo and the browser suites. Then what adopters need: .docx import, a
-screen-reader mirror of the canvas, server identity/permissions, a security pass on paste and
-links. The export follow-ups below still stand.
+The owner's goal is a v1 (D26): an embeddable library plus a self-hosted server. In order:
+.docx import; a screen-reader mirror of the canvas; settle what else moves from `demo/` into
+`packages/editor` (comment cards, outline, link bubble, image panel); publishable packages
+(versions are 0.0.0, crates `publish = false`, the npm package doesn't ship the wasm); README
+and API docs; CI running cargo, the browser suites and the PostgreSQL/MySQL storage tests;
+then publishing, which the owner triggers. Also wanted: a security pass on paste and links.
+The export follow-ups below still stand.
 
 ### 1. Export follow-ups (owner flagged export as important)
 - Embed fonts in the .docx so Word shows Noto everywhere: obfuscated `.odttf` parts +
   `w:embedRegular/Bold/Italic/BoldItalic` in `fontTable.xml`. Costs ~0.6 MB per font face;
   embed only faces actually used.
-- **Owner decision needed:** line spacing. Word puts the extra space of 1.5/double spacing
-  below each line; our layout (parley half-leading) splits it above and below. Check what Google
-  Docs does before changing. Changing layout moves lines in the editor too.
+- Line spacing follows Word (D25): extra space under the text, measured against Word.
 - Bundle size (5.5 MB raw, ~2.0 MB gzip): load export as a separate wasm module on first
   Download click; try `opt-level = "z"` + LTO for release wasm.
 - Hyperlinks/bookmarks/tagged PDF come with links and headings.

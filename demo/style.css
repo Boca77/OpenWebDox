@@ -1091,8 +1091,17 @@ textarea.field {
 #color-panel .popover-actions {
   justify-content: space-between;
 }
-.swatch-custom {
+/* The toolbar's "Custom colour": a label over a colour input the label opens. */
+.opendox-tb-custom {
   position: relative;
+}
+.opendox-tb-custom input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
 }
 #link-panel {
   width: 20rem;

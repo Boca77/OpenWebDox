@@ -1,8 +1,8 @@
 import init, { Editor } from "../crates/opendox-wasm/pkg/opendox_wasm.js";
-import { Collaboration, EditorView, LocalCopy } from "../packages/editor/dist/index.js";
+import { Collaboration, EditorView, LocalCopy, TOOLBAR_STRINGS, Toolbar } from "../packages/editor/dist/index.js";
 import { setUpImages } from "./images.js";
 import { applyI18n, formatDateTime, t } from "./i18n.js";
-import { enhanceSelect, icon, menuKeys, modal } from "./ui.js";
+import { enhanceSelect, icon, menuKeys, modal, toast } from "./ui.js";
 
 // Collaboration: open /demo/?doc=<id> in several tabs (needs `npm run sync-server`).
 // Optional: &server=ws://host:port, &name=<display name>, &token=<access token> for a server
@@ -112,11 +112,7 @@ function avatar(name, color = toneOf(name)) {
 /** Strings, selects drawn as menus, and debug figures (?debug=1). */
 function setUpChrome() {
   applyI18n();
-  enhanceSelect($("para-style"), "w-style");
-  enhanceSelect($("font"), "w-font");
-  enhanceSelect($("font-size"), "w-size");
   enhanceSelect($("zoom"), "w-zoom");
-  for (const id of ["line-spacing", "space-before", "space-after"]) enhanceSelect($(id));
   enhanceSelect($("paper"), "as-field");
   $("stats").hidden = !params.has("debug");
   setUpThemeToggle();
@@ -173,25 +169,23 @@ async function main() {
     refreshOutline();
     refreshComments();
   };
-  const refreshToolbar = setUpFormatBar(view, editor);
+  let openPageSetup = () => {};
+  const toolbar = setUpToolbar(view, () => openPageSetup());
   const refreshOutline = setUpOutline(view);
   const refreshComments = setUpComments(view, editor);
-  const refreshFootnote = setUpFootnotes(view);
+  const refreshLinkBubble = setUpLinkBubble(view, editor, toolbar);
   view.onSelectionChange = () => {
     const t = view.tableInfo();
     $("s-cell").textContent = t ? `row ${t.row + 1}, col ${t.col + 1} of ${t.rows} × ${t.cols}` : "–";
-    refreshToolbar();
     refreshOutline();
     refreshComments();
-    refreshFootnote();
+    refreshLinkBubble();
   };
   view.relayout();
   view.focusEditor();
 
   $("zoom").addEventListener("change", (e) => view.setZoom(Number(e.target.value)));
-  setUpTablePicker(view);
-  setUpPageSetup(view);
-  setUpMargins(view);
+  openPageSetup = setUpPageSetup(view);
   // Downloads run in parallel, but faces register in list order so font ids don't depend on
   // network timing (the browser checks rely on them).
   const fontsLoaded = (async () => {
@@ -281,11 +275,8 @@ function startCollaboration(editor, view) {
   const collab = new Collaboration(editor, view, url, { name, color, token });
   let viewOnly = false;
   collab.onReadOnly = () => {
+    // The toolbar disables its own controls (the view is read-only now).
     viewOnly = true;
-    // Editing controls do nothing for a viewer; disabling them says so.
-    const controls =
-      "#format-bar button, #format-bar select, #insert-table, #insert-image, #insert-footnote, #margins-trigger, #page-setup-trigger";
-    for (const el of document.querySelectorAll(controls)) el.disabled = true;
     $("s-sync").textContent = t("sync.viewOnly");
     $("s-sync").dataset.state = "view-only";
   };
@@ -359,6 +350,53 @@ const SWATCHES = [
 ];
 
 /**
+ * The editor package's toolbar, in the page's language and wearing the demo's own classes
+ * (its default look is off). Ids keep their old names, which the browser checks use.
+ */
+function setUpToolbar(view, openPageSetup) {
+  // Placeholders survive: the toolbar fills in {rows} and {cols} itself.
+  const strings = Object.fromEntries(Object.keys(TOOLBAR_STRINGS).map((k) => [k, t(k, { rows: "{rows}", cols: "{cols}" })]));
+  const toolbar = new Toolbar(view, $("format-bar"), {
+    strings,
+    locale: document.documentElement.lang,
+    defaultSize: DEFAULT_SIZE,
+    colors: SWATCHES,
+    idPrefix: "",
+    theme: false,
+    classes: {
+      group: "group",
+      separator: "sep",
+      button: "tb",
+      icon: "icon",
+      anchor: "anchor",
+      popover: "popover",
+      popoverRight: "popover-right",
+      popoverActions: "popover-actions",
+      menuItem: "menu-item",
+      menuSeparator: "menu-sep",
+      primary: "btn-primary",
+      secondary: "btn-secondary",
+      field: "field",
+      row: "row",
+      swatchTool: "swatch-tool",
+      colorBar: "bar",
+      check: "check",
+    },
+    onComment: () => view.onCommentRequest?.(),
+    onPageSetup: openPageSetup,
+    onImageError: (err) => {
+      console.error(err);
+      toast(t("image.unreadable"), "danger");
+    },
+  });
+  enhanceSelect($("para-style"), "w-style");
+  enhanceSelect($("font"), "w-font");
+  enhanceSelect($("font-size"), "w-size");
+  for (const id of ["line-spacing", "space-before", "space-after"]) enhanceSelect($(id));
+  return toolbar;
+}
+
+/**
  * Loads an on-demand font (CJK) when the layout reports characters no registered font can draw
  * and that font covers them; adds its family to the default list and lays out again. A font
  * that isn't there (not downloaded) is tried once and left; those characters stay boxes.
@@ -391,180 +429,6 @@ function setUpFontFallback(editor, view) {
   };
 }
 
-/** Undo/redo, font, size, character formats, colours, links, alignment, lists and spacing.
- * Returns a refresh function. */
-function setUpFormatBar(view, editor) {
-  const bar = $("format-bar");
-  // Clicking a toolbar button shouldn't take focus from the text (and hide the caret).
-  bar.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) e.preventDefault();
-  });
-  const run = (fn) => () => {
-    fn();
-    view.focusEditor();
-  };
-  $("undo").addEventListener("click", run(() => view.undo()));
-  $("redo").addEventListener("click", run(() => view.redo()));
-  $("bold").addEventListener("click", run(() => view.toggleBold()));
-  $("italic").addEventListener("click", run(() => view.toggleItalic()));
-  $("underline").addEventListener("click", run(() => view.toggleUnderline()));
-  $("strike").addEventListener("click", run(() => view.toggleStrikethrough()));
-  const refreshColors = setUpColorPanel(view);
-  const refreshLink = setUpLinks(view, editor);
-  for (const b of bar.querySelectorAll("[data-align]")) {
-    b.addEventListener("click", run(() => view.setAlign(b.dataset.align)));
-  }
-  for (const b of bar.querySelectorAll("[data-list]")) {
-    b.addEventListener("click", run(() => view.toggleList(b.dataset.list)));
-  }
-  $("indent").addEventListener("click", run(() => view.indent(true)));
-  $("outdent").addEventListener("click", run(() => view.indent(false)));
-  const onChange = (id, fn) => $(id).addEventListener("change", (e) => run(() => fn(e.target.value))());
-  onChange("para-style", (v) => view.setParagraphStyle(v));
-  onChange("font", (v) => view.setFont(v || null));
-  onChange("font-size", (v) => view.setFontSize(Number(v) === DEFAULT_SIZE ? null : Number(v)));
-  onChange("line-spacing", (v) => view.setLineSpacing(Number(v)));
-  const spacing = () => view.setParagraphSpacing(Number($("space-before").value), Number($("space-after").value));
-  onChange("space-before", spacing);
-  onChange("space-after", spacing);
-  const spacingPanel = popover($("spacing-trigger"), $("spacing-panel"));
-  $("spacing-trigger").addEventListener("click", () => {
-    if (spacingPanel.isOpen()) spacingPanel.close(false);
-    else spacingPanel.open($("line-spacing"));
-  });
-
-  return () => {
-    const s = view.formatState();
-    $("undo").disabled = !s.canUndo;
-    $("redo").disabled = !s.canRedo;
-    $("bold").setAttribute("aria-pressed", String(s.bold));
-    $("italic").setAttribute("aria-pressed", String(s.italic));
-    $("underline").setAttribute("aria-pressed", String(s.underline));
-    $("strike").setAttribute("aria-pressed", String(s.strikethrough));
-    refreshColors(s);
-    refreshLink(s);
-    for (const b of bar.querySelectorAll("[data-align]")) {
-      b.setAttribute("aria-pressed", String(b.dataset.align === s.align));
-    }
-    for (const b of bar.querySelectorAll("[data-list]")) {
-      b.setAttribute("aria-pressed", String(b.dataset.list === s.list));
-    }
-    $("outdent").disabled = s.list === "none" && s.indentStart <= 0;
-    $("para-style").value = s.style;
-    $("font").value = s.font ?? "";
-    // A size not in the list (a heading's 20pt, say) is added for as long as it's shown.
-    const size = String(Math.round((s.size ?? DEFAULT_SIZE) * 10) / 10);
-    const sizes = $("font-size");
-    if (![...sizes.options].some((o) => o.value === size)) {
-      sizes.querySelector("[data-extra]")?.remove();
-      const extra = new Option(size, size);
-      extra.dataset.extra = "";
-      sizes.add(extra, [...sizes.options].find((o) => Number(o.value) > Number(size)) ?? null);
-    }
-    sizes.value = size;
-    $("line-spacing").value = String(s.lineSpacing);
-    $("space-before").value = String(s.spaceBefore);
-    $("space-after").value = String(s.spaceAfter);
-  };
-}
-
-/**
- * A panel opened by a toolbar button: Escape closes it and returns focus to the button, a
- * click anywhere else closes it. `trigger` may change (one panel serving two buttons).
- */
-function popover(trigger, panel) {
-  let owner = trigger;
-  const api = {
-    isOpen: () => !panel.hidden,
-    owner: () => owner,
-    open(focus, by = trigger) {
-      if (owner !== by) owner.setAttribute("aria-expanded", "false");
-      owner = by;
-      panel.hidden = false;
-      owner.setAttribute("aria-expanded", "true");
-      focus?.focus();
-    },
-    close(refocus) {
-      panel.hidden = true;
-      owner.setAttribute("aria-expanded", "false");
-      if (refocus) owner.focus();
-    },
-  };
-  panel.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") api.close(true);
-  });
-  document.addEventListener("pointerdown", (e) => {
-    if (api.isOpen() && !panel.contains(e.target) && !owner.contains(e.target)) api.close(false);
-  });
-  return api;
-}
-
-/**
- * Insert ▸ Header & footer: turn them on or off, add page numbers (a right-aligned number in
- * the footer, as Google Docs does), or insert a page number or count at the cursor.
- */
-function setUpMargins(view) {
-  const trigger = $("margins-trigger");
-  const panel = $("margins-panel");
-  const pop = popover(trigger, panel);
-  const refresh = () => {
-    const s = view.formatState();
-    $("has-header").checked = s.hasHeader;
-    $("has-footer").checked = s.hasFooter;
-    const inMargin = s.region === "header" || s.region === "footer";
-    $("insert-page-number").disabled = !inMargin;
-    $("insert-page-count").disabled = !inMargin;
-  };
-  trigger.addEventListener("click", () => {
-    if (pop.isOpen()) return pop.close(false);
-    refresh();
-    pop.open($("has-header"));
-  });
-  const done = () => {
-    pop.close(false);
-    view.focusEditor();
-  };
-  $("has-header").addEventListener("change", (e) => {
-    view.setMargin("header", e.target.checked);
-    done();
-  });
-  $("has-footer").addEventListener("change", (e) => {
-    view.setMargin("footer", e.target.checked);
-    done();
-  });
-  $("add-page-numbers").addEventListener("click", () => {
-    view.setMargin("footer", true);
-    view.setAlign("right");
-    view.insertField("page");
-    done();
-  });
-  for (const [id, kind] of [["insert-page-number", "page"], ["insert-page-count", "pages"]]) {
-    $(id).addEventListener("pointerdown", (e) => e.preventDefault());
-    $(id).addEventListener("click", () => {
-      view.insertField(kind);
-      done();
-    });
-  }
-}
-
-/**
- * Insert ▸ Footnote (Ctrl+Alt+F): a numbered note at the foot of the page, the cursor moved
- * into it. Only in body or table text, as in Google Docs.
- */
-function setUpFootnotes(view) {
-  const button = $("insert-footnote");
-  // Keep the editor's selection: a click on the button mustn't take focus from it.
-  button.addEventListener("pointerdown", (e) => e.preventDefault());
-  button.addEventListener("click", () => {
-    view.insertFootnote();
-    view.focusEditor();
-  });
-  // Read-only documents disable it with the other editing tools.
-  return () => {
-    if (!view.readOnly) button.disabled = view.formatState().region !== "body";
-  };
-}
-
 /** File ▸ Page setup: paper size, orientation and margins, shared with everyone editing. */
 function setUpPageSetup(view) {
   const trigger = $("page-setup-trigger");
@@ -581,7 +445,7 @@ function setUpPageSetup(view) {
   const sides = ["top", "bottom", "left", "right"];
   const error = $("page-setup-error");
   const inches = (pt) => String(Math.round((pt / 72) * 100) / 100);
-  trigger.addEventListener("click", () => {
+  const open = () => {
     const p = view.pageSetup();
     const [short, long] = [Math.min(p.width, p.height), Math.max(p.width, p.height)];
     // The closest listed paper size (a custom size shows as the nearest one).
@@ -593,7 +457,7 @@ function setUpPageSetup(view) {
     error.hidden = true;
     for (const side of sides) $(`margin-${side}`).removeAttribute("aria-invalid");
     dialog.open($("paper").nextElementSibling);
-  });
+  };
   $("page-setup-cancel").addEventListener("click", () => close(true));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -611,6 +475,7 @@ function setUpPageSetup(view) {
     close(false);
     view.focusEditor();
   });
+  return open;
 }
 
 /**
@@ -822,8 +687,6 @@ function setUpComments(view, editor) {
     area.focus();
   };
 
-  $("comment-trigger").addEventListener("pointerdown", (e) => e.preventDefault());
-  $("comment-trigger").addEventListener("click", start);
   view.onCommentRequest = start;
   window.addEventListener("resize", update);
   return () => {
@@ -871,105 +734,25 @@ function setUpOutline(view) {
   };
 }
 
-/** Text colour and highlight: one swatch panel under whichever button opened it. */
-function setUpColorPanel(view) {
-  const panel = $("color-panel");
-  const grid = $("swatches");
-  const triggers = [$("color-trigger"), $("highlight-trigger")];
-  const pop = popover(triggers[0], panel);
-  const target = () => pop.owner().dataset.target;
-  const apply = (color) => {
-    if (target() === "color") view.setTextColor(color);
-    else view.setHighlight(color);
-    pop.close(false);
-    view.focusEditor();
-  };
-  for (const c of SWATCHES) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.dataset.color = c;
-    b.style.background = c;
-    b.setAttribute("aria-label", c);
-    b.setAttribute("aria-pressed", "false");
-    b.addEventListener("click", () => apply(c));
-    grid.append(b);
-  }
-  $("color-none").addEventListener("click", () => apply(null));
-  $("color-custom").addEventListener("change", (e) => apply(e.target.value));
-  let state = null;
-  const mark = () => {
-    const current = target() === "color" ? state?.color : state?.highlight;
-    for (const b of grid.children) b.setAttribute("aria-pressed", String(b.dataset.color === current));
-    const mode = target() === "color" ? "default" : "none";
-    $("color-none").dataset.mode = mode;
-    $("color-none").querySelector("span").textContent = t(mode === "default" ? "color.default" : "color.none");
-  };
-  for (const t of triggers) {
-    // Keep the caret visible: the panel is a toolbar extension, not a dialog that takes over.
-    t.addEventListener("pointerdown", (e) => e.preventDefault());
-    t.addEventListener("click", () => {
-      if (pop.isOpen() && pop.owner() === t) return pop.close(false);
-      // The panel is positioned in the header; place it under this button.
-      const at = t.getBoundingClientRect();
-      // (Measured from the header: the panel is still hidden, so it has no offset parent.)
-      const header = panel.closest("header").getBoundingClientRect();
-      panel.style.left = `${at.left - header.left}px`;
-      panel.style.top = `${at.bottom - header.top + 4}px`;
-      pop.open(null, t);
-      mark();
-      grid.querySelector('[aria-pressed="true"]')?.focus() ?? grid.firstElementChild.focus();
-    });
-  }
-  return (s) => {
-    state = s;
-    $("color-bar").style.background = s.color ?? "var(--text)";
-    $("highlight-bar").style.background = s.highlight ?? "transparent";
-    if (pop.isOpen()) mark();
-  };
-}
-
 /**
- * Links: the toolbar button and Ctrl+K open a URL field for the selection (or the link at the
- * caret); with the caret in a link, a bubble under it shows the link with Edit and Remove.
+ * With the caret in a link, a bubble under it shows the link with Edit (the toolbar's link
+ * editor, as Ctrl+K opens it) and Remove.
  */
-function setUpLinks(view, editor) {
-  const trigger = $("link-trigger");
-  const form = $("link-panel");
-  const input = $("link-url");
+function setUpLinkBubble(view, editor, toolbar) {
   const bubble = $("link-bubble");
-  const pop = popover(trigger, form);
-  const open = () => {
-    view.selectLink();
-    input.value = view.formatState().link ?? "";
-    pop.open(input);
-    input.select();
-  };
-  trigger.addEventListener("click", () => (pop.isOpen() ? pop.close(false) : open()));
-  view.onLinkRequest = open;
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (input.value.trim()) view.setLink(input.value);
-    pop.close(false);
-    view.focusEditor();
-  });
-  $("link-remove").addEventListener("click", () => {
-    view.setLink("");
-    pop.close(false);
-    view.focusEditor();
-  });
   bubble.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button")) e.preventDefault();
   });
-  $("bubble-edit").addEventListener("click", open);
+  $("bubble-edit").addEventListener("click", () => toolbar.openLinkEditor());
   $("bubble-remove").addEventListener("click", () => {
     view.selectLink();
     view.setLink("");
     view.focusEditor();
   });
-
-  return (s) => {
+  return () => {
+    const s = view.formatState();
     const { anchor, focus } = view.selection;
-    const show = s.link && anchor === focus && !pop.isOpen();
+    const show = s.link && anchor === focus && !toolbar.linkEditorOpen;
     bubble.hidden = !show;
     if (!show) return;
     const a = $("bubble-url");
@@ -984,81 +767,6 @@ function setUpLinks(view, editor) {
     bubble.style.left = `${box.left + window.scrollX + r[1] * k}px`;
     bubble.style.top = `${box.top + window.scrollY + r[3] * k + 6}px`;
   };
-}
-
-/** Insert ▸ Table: hover or arrow through a 10 × 10 grid, click or Enter to insert. */
-function setUpTablePicker(view) {
-  const SIZE = 10;
-  const trigger = $("insert-table");
-  const picker = $("picker");
-  const grid = $("grid");
-  const label = $("size");
-  const cells = [];
-  for (let r = 1; r <= SIZE; r++) {
-    for (let c = 1; c <= SIZE; c++) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.dataset.r = String(r);
-      b.dataset.c = String(c);
-      b.setAttribute("aria-label", t("table.cell", { rows: r, cols: c }));
-      b.tabIndex = -1;
-      cells.push(b);
-      grid.append(b);
-    }
-  }
-  const at = (r, c) => cells[(r - 1) * SIZE + (c - 1)];
-  const highlight = (rows, cols) => {
-    for (const b of cells) b.classList.toggle("on", +b.dataset.r <= rows && +b.dataset.c <= cols);
-    label.textContent = `${rows} × ${cols}`;
-  };
-  const open = () => {
-    picker.hidden = false;
-    trigger.setAttribute("aria-expanded", "true");
-    highlight(1, 1);
-    at(1, 1).tabIndex = 0;
-    at(1, 1).focus();
-  };
-  const close = (refocus) => {
-    picker.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-    for (const b of cells) b.tabIndex = -1;
-    if (refocus) trigger.focus();
-  };
-
-  trigger.addEventListener("click", () => (picker.hidden ? open() : close(false)));
-  grid.addEventListener("pointerover", (e) => {
-    const b = e.target.closest("button");
-    if (b) highlight(+b.dataset.r, +b.dataset.c);
-  });
-  grid.addEventListener("focusin", (e) => highlight(+e.target.dataset.r, +e.target.dataset.c));
-  grid.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    close(false);
-    view.insertTable(+b.dataset.r, +b.dataset.c);
-    view.focusEditor();
-  });
-  picker.addEventListener("keydown", (e) => {
-    const b = document.activeElement;
-    if (e.key === "Escape") {
-      close(true);
-      return;
-    }
-    if (!b?.dataset.r) return;
-    let [r, c] = [+b.dataset.r, +b.dataset.c];
-    if (e.key === "ArrowRight") c = Math.min(SIZE, c + 1);
-    else if (e.key === "ArrowLeft") c = Math.max(1, c - 1);
-    else if (e.key === "ArrowDown") r = Math.min(SIZE, r + 1);
-    else if (e.key === "ArrowUp") r = Math.max(1, r - 1);
-    else return;
-    e.preventDefault();
-    b.tabIndex = -1;
-    at(r, c).tabIndex = 0;
-    at(r, c).focus();
-  });
-  document.addEventListener("pointerdown", (e) => {
-    if (!picker.hidden && !picker.contains(e.target) && e.target !== trigger) close(false);
-  });
 }
 
 /** Right-click inside a table: row and column commands, as in Google Docs. */

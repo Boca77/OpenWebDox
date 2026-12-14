@@ -1,0 +1,142 @@
+// End-to-end check for the editor package's own Toolbar with its default look, on
+// demo/minimal.html (the other suites drive the same class through the demo's styling):
+// closed panels are hidden, each opens inside the window and closes, controls act on the text
+// and follow the caret, view-only locks and unlocks them, two toolbars can share a page, and
+// destroy() cleans up.
+//
+// Needs `npm run serve` running. Usage: node scripts/e2e-toolbar.mjs [screenshot.png]
+// Set CHROME to the browser binary if it isn't at the default Windows path.
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+
+const OUT = process.argv[2];
+const CHROME = process.env.CHROME ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const chrome = spawn(CHROME, [
+  "--headless=new",
+  "--remote-debugging-port=9351",
+  "--window-size=1200,900",
+  "--user-data-dir=" + process.env.TEMP + "/opendox-toolbar-profile",
+  "about:blank",
+]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let targets;
+for (let i = 0; i < 50 && !targets; i++) {
+  await sleep(200);
+  targets = await fetch("http://127.0.0.1:9351/json").then((r) => r.json()).catch(() => null);
+}
+const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r));
+let id = 0;
+const pending = new Map();
+ws.addEventListener("message", (e) => {
+  const m = JSON.parse(e.data);
+  if (pending.has(m.id)) pending.get(m.id)(m);
+});
+const send = (method, params = {}) =>
+  new Promise((r) => {
+    pending.set(++id, r);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+const ev = async (expr) => {
+  const m = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+  if (m.result?.exceptionDetails) throw new Error(JSON.stringify(m.result.exceptionDetails));
+  return m.result.result.value;
+};
+
+let failures = 0;
+const check = (name, ok, detail = "") => {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  -> " + detail}`);
+  if (!ok) failures++;
+};
+
+async function clickOn(expr) {
+  const [x, y] = await ev(`(() => { const r = (${expr}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+  await sleep(100);
+}
+async function key(k, code, physical, modifiers = 0) {
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code: physical, windowsVirtualKeyCode: code, modifiers });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: physical, windowsVirtualKeyCode: code, modifiers });
+  await sleep(50);
+}
+const control = (name) => `window.opendox.toolbar.control(${JSON.stringify(name)})`;
+const fmt = () => ev("window.opendox.view.formatState()");
+const visible = (name) => ev(`${control(name)}.getClientRects().length > 0`);
+const select = (a, b) => ev(`(() => { window.opendox.view.setSelection(${a}, ${b}); window.opendox.view.focusEditor(); })()`);
+const PANELS = [
+  ["color-trigger", "color-panel"],
+  ["highlight-trigger", "color-panel"],
+  ["link-trigger", "link-panel"],
+  ["spacing-trigger", "spacing-panel"],
+  ["insert-table", "picker"],
+  ["margins-trigger", "margins-panel"],
+];
+
+await send("Page.navigate", { url: "http://127.0.0.1:5174/demo/minimal.html" });
+for (let i = 0; i < 100 && !(await ev("document.body?.dataset.ready === 'true'")); i++) await sleep(100);
+
+// 1. Panels.
+for (const name of new Set(PANELS.map(([, p]) => p))) check(`${name} starts hidden`, !(await visible(name)));
+for (const [trigger, panel] of PANELS) {
+  await clickOn(control(trigger));
+  check(`${trigger} opens its panel`, await visible(panel));
+  const box = await ev(`(() => { const r = ${control(panel)}.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, document.documentElement.clientWidth, innerHeight]; })()`);
+  check("…inside the window", box[0] >= 0 && box[1] >= 0 && box[2] <= box[4] && box[3] <= box[5], JSON.stringify(box));
+  check("…and says so", (await ev(`${control(trigger)}.getAttribute("aria-expanded")`)) === "true");
+  const open = await ev(`document.querySelectorAll(".opendox-tb-popover:not([hidden])").length`);
+  check("…alone", open === 1, String(open));
+  await key("Escape", 27, "Escape");
+  check("Escape closes it", !(await visible(panel)));
+}
+
+// 2. Controls act on the text and follow the caret.
+await select(0, 4);
+await clickOn(control("bold"));
+check("Bold makes the selection bold", (await fmt()).bold);
+check("…and shows pressed", (await ev(`${control("bold")}.getAttribute("aria-pressed")`)) === "true");
+check("…and typing stays in the document", await ev(`document.activeElement.classList.contains("opendox-input")`));
+await select(7, 7);
+check("…and follows the caret out of it", (await ev(`${control("bold")}.getAttribute("aria-pressed")`)) === "false");
+await ev(`(() => { const s = ${control("para-style")}; s.value = "h1"; s.dispatchEvent(new Event("change")); })()`);
+check("the style menu sets a heading", (await fmt()).style === "h1", (await fmt()).style);
+check("…and the size menu shows its size", (await ev(`${control("font-size")}.value`)) === String((await fmt()).size));
+await select(0, 4);
+await key("k", 75, "KeyK", 2);
+check("Ctrl+K opens the link editor", await visible("link-panel"));
+await send("Input.insertText", { text: "https://opendox.test" });
+await clickOn(control("link-apply"));
+check("…and applies the link", (await fmt()).link === "https://opendox.test", String((await fmt()).link));
+check("buttons the app gave no action for aren't there",
+  await ev(`${control("comment-trigger")} === undefined && ${control("page-setup-trigger")} === undefined`));
+
+// 3. View-only locks every control, and editable again unlocks them.
+await ev("window.opendox.view.setReadOnly(true)");
+check("view-only disables every control", await ev(`[...document.querySelectorAll("#toolbar button, #toolbar select")].every((b) => b.disabled)`));
+await ev("window.opendox.view.setReadOnly(false)");
+check("editable again enables them", await ev(`["bold", "para-style", "insert-table", "insert-image"].every((n) => !window.opendox.toolbar.control(n).disabled)`));
+
+// 4. A second toolbar on the page: no duplicate ids, both in step, and destroy() cleans up.
+await ev(`(async () => { const { Toolbar } = await import("/packages/editor/dist/index.js");
+  const host = document.createElement("div"); host.id = "second"; document.body.prepend(host);
+  window.second = new Toolbar(window.opendox.view, host); })()`);
+check("no duplicate ids", await ev(`(() => { const ids = [...document.querySelectorAll("[id]")].map((e) => e.id); return new Set(ids).size === ids.length; })()`));
+await ev("window.opendox.view.toggleItalic()");
+check("both toolbars follow the document", await ev(`[window.opendox.toolbar, window.second].every((t) => t.control("italic").getAttribute("aria-pressed") === String(window.opendox.view.formatState().italic))`));
+await ev("window.second.destroy()");
+check("destroy empties its element", await ev(`document.getElementById("second").childElementCount === 0`));
+await ev("window.opendox.view.toggleItalic()");
+check("…and the other keeps working", await ev(`window.opendox.toolbar.control("italic").getAttribute("aria-pressed") === String(window.opendox.view.formatState().italic)`));
+check("…with Ctrl+K still its own", await ev("typeof window.opendox.view.onLinkRequest === 'function'"));
+
+if (OUT) {
+  await ev(`document.getElementById("second").remove()`);
+  await clickOn(control("color-trigger"));
+  const shot = await send("Page.captureScreenshot", { format: "png" });
+  writeFileSync(OUT, Buffer.from(shot.result.data, "base64"));
+}
+
+console.log(failures ? `${failures} FAILED` : "ALL PASSED");
+ws.close();
+chrome.kill();
+process.exit(failures ? 1 : 0);

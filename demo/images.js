@@ -2,7 +2,7 @@
 // wrapping, options, delete) and the Image options side panel, as in Google Docs.
 
 import { t } from "./i18n.js";
-import { icon as uiIcon, menuKeys, toast } from "./ui.js";
+import { icon as uiIcon, menuKeys } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,7 +20,6 @@ const WRAP_ICONS = {
 const icon = (mode) => `<svg class="wrap-icon" viewBox="0 0 20 20" aria-hidden="true">${WRAP_ICONS[mode]}</svg>`;
 
 export function setUpImages(view) {
-  setUpInsert(view);
   const bar = setUpToolbar(view);
   const panel = setUpPanel(view);
   const refresh = () => {
@@ -34,22 +33,6 @@ export function setUpImages(view) {
   return refresh;
 }
 
-function setUpInsert(view) {
-  const input = $("image-file");
-  $("insert-image").addEventListener("click", () => input.click());
-  input.addEventListener("change", async () => {
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    try {
-      await view.insertImageFile(file);
-    } catch (err) {
-      console.error(err);
-      toast(t("image.unreadable"), "danger");
-    }
-    view.focusEditor();
-  });
-}
 
 /** The bar under the selected image, like Google Docs' image toolbar. */
 function setUpToolbar(view) {
