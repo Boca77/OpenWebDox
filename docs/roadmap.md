@@ -350,7 +350,22 @@ and MySQL 8.4.
 - D30: `ScreenReader`. D31: `link_target`, the engine entry (`createEditor`).
 - Docs: `README.md`, `packages/editor/README.md` (the npm page), `docs/api.md`.
 
+## M25 — Fonts from the app's library, Add font ✅
+`npm run e2e:fonts`: no Add font button without `onAddFont`; a font dropped on the panel or
+the button, or picked in the file dialog, reaches the app with its family names, joins the
+menu once (however often it's added) and draws the text set in it; web fonts, junk, files the
+app refuses and drops on a view-only toolbar are refused with a reason; several files at once
+are each reported; `view.addFont` and `extraFonts` list fonts too, bad ones skipped. The
+demo's library (IndexedDB) reaches a tab already open and survives a reload. Layout tests:
+family names from a file, WOFF and junk refused, a file registered twice stored once, a
+family added later used from then on.
+- D32. `view.addFont`, `fontFamilies`, `fontFamilyNames`, the `"fonts"` event, `FontError`,
+  `Toolbar` `onAddFont`, `createEditor` `extraFonts`.
+
 ## Known debt
+- Fonts: WOFF/WOFF2 web fonts are refused rather than unpacked. A font the app's library
+  removes stays in editors already open until they reload. The server's PDF export reads its
+  `--fonts` folder at start only.
 - Screen readers: checked through Chrome's accessibility tree only, never with NVDA, JAWS or
   VoiceOver themselves. The textarea's value isn't mirrored, so braille displays show nothing
   while typing. Ctrl+F finds text in the hidden copy at the top of the page.

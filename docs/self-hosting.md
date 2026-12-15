@@ -205,7 +205,9 @@ the usual choice. Answers:
 editor, give the server the same font files the editor page loads. The Docker image and the
 release archives include the bundled Noto fonts. Chinese, Japanese and Korean fonts are
 not included because of their size: add them to the fonts folder (`npm run fetch-fonts` gets
-them) if your documents use those scripts.
+them) if your documents use those scripts. Fonts your app's font library adds to the editor
+(`extraFonts`, the toolbar's Add font) belong in that folder too, or exports draw text in
+them with a stand-in font; the server reads the folder when it starts.
 
 ```php
 $pdf = file_get_contents("https://docs.example.com/opendox/doc/{$id}/export?format=pdf", false,

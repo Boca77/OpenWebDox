@@ -25,6 +25,7 @@
     "db-schema": "cargo run -p opendox-server --release -- schema",
     "e2e:collab": "node scripts/e2e-collab.mjs",
     "e2e:a11y": "node scripts/e2e-a11y.mjs",
+    "e2e:fonts": "node scripts/e2e-fonts.mjs",
     "check:package": "node scripts/check-package.mjs"
   }
 }

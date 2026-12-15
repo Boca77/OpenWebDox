@@ -118,6 +118,7 @@ jobs:
       - { name: e2e import, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:import }
       - { name: e2e toolbar, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:toolbar }
       - { name: e2e a11y, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:a11y }
+      - { name: e2e fonts, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:fonts }
       - { name: e2e collab, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:collab }
       - { name: package, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run check:package }
       - name: Server log

@@ -86,6 +86,7 @@ npm run e2e:toolbar    # the package's Toolbar with its default look, on demo/mi
 npm run sync-server    # sync server at ws://127.0.0.1:5175 (SQLite in the temp folder; --memory)
 npm run e2e:collab     # two-tab collaboration checks (needs serve + sync-server running)
 npm run e2e:a11y       # screen-reader copy, speech, accessibility tree (needs serve)
+npm run e2e:fonts      # Add font: drop/pick, refusals, menu, extraFonts, the demo's font library (needs serve)
 npm run check:package  # pack @opendox/editor, install it in an empty folder, run it in Chrome
 npm run setup-db -- --database-url URL   # create the opendox_* tables (PostgreSQL/MySQL)
 ```

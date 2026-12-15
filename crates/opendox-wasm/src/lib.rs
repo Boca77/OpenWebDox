@@ -135,6 +135,24 @@ impl Editor {
         self.engine.fonts_mut().register(data).0
     }
 
+    /// The family names in a font file, one per line, without adding it. Empty if it isn't a
+    /// font layout can use (WOFF/WOFF2 web fonts, damaged files, anything else).
+    pub fn font_families(&self, data: &[u8]) -> String {
+        opendox_layout::font_families(data).join("\n")
+    }
+
+    /// Adds a font file someone supplied (TTF, OTF or a collection) and returns its family
+    /// names, one per line. Returns an empty string, and adds nothing, if it isn't a usable
+    /// font. Adding a file already added changes nothing. The next `layout` reshapes text.
+    pub fn add_font(&mut self, data: Vec<u8>) -> String {
+        let families = opendox_layout::font_families(&data);
+        if families.is_empty() {
+            return String::new();
+        }
+        self.register_font(data);
+        families.join("\n")
+    }
+
     /// Sets the default font as a CSS-style family list and a size in points.
     /// Font family list for list markers (● ○ ■ ☐ ☑) the text fonts lack, e.g.
     /// `"Noto Sans Symbols 2"`. Used for markers only: adding it to the text's family list
@@ -2503,6 +2521,28 @@ mod tests {
         e.insert(0, text).unwrap();
         e.layout();
         e
+    }
+
+    #[test]
+    fn fonts_added_later_name_their_family_and_reflow_the_text() {
+        const SERIF: &[u8] = include_bytes!("../../../fonts/noto/NotoSerif-Regular.ttf");
+        let mut e = editor_with("Hello");
+        let _ = e.set_font(0, 5, "Noto Serif");
+        e.layout();
+        let font_of_first_glyph = |e: &Editor| e.page_glyphs(0)[0] as u32;
+        assert_eq!(font_of_first_glyph(&e), 0, "Noto Sans stands in");
+        assert_eq!(e.font_families(SERIF), "Noto Serif");
+        assert_eq!(font_of_first_glyph(&e), 0, "reading the name adds nothing");
+        assert_eq!(e.add_font(SERIF.to_vec()), "Noto Serif");
+        e.layout();
+        assert_eq!(font_of_first_glyph(&e), 1);
+        // Again: the same file isn't stored twice.
+        assert_eq!(e.add_font(SERIF.to_vec()), "Noto Serif");
+        assert_eq!(e.register_font(SERIF.to_vec()), 1);
+        // Not a font: nothing added.
+        assert_eq!(e.font_families(b"wOF2 compressed"), "");
+        assert_eq!(e.add_font(b"junk".to_vec()), "");
+        assert_eq!(e.register_font(REGULAR.to_vec()), 0);
     }
 
     #[test]

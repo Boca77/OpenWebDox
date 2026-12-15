@@ -458,5 +458,22 @@ only).
 - Comment cards, outline, link bubble and image panel still stay app code (D27): they need
   layout decisions each app makes differently.
 
+## D32 — More fonts come from the app's font library, never inside documents (2026-12-15)
+- The package keeps its two text fonts (Noto Sans, Noto Serif) plus Arabic, emoji and list
+  symbols. Any other font is the app's: it keeps the files and gives them to every editor
+  (`createEditor`'s `extraFonts`, `view.addFont`). The toolbar's Add font button (shown when
+  the app passes `onAddFont`) takes dropped or picked TTF/OTF files, checks them, and hands
+  each to the app before adding it.
+- Owner's call, between three options. Rejected: storing font files in the document (synced
+  like images, so every viewer and the server export get them, but every file stays in the
+  document's history for good and each document carries its own copy and licence question),
+  and keeping fonts in one person's browser (everyone else gets a stand-in font with
+  different line and page breaks, which breaks the print-accurate promise).
+- A document still stores only the family name. Until the app delivers a file, people see the
+  next font in the list; the toolbar's menu shows the name the text asks for regardless.
+- Font files are untrusted: read by skrifa/read-fonts (safe Rust); files over 50 MB are
+  refused before they're read; WOFF/WOFF2 are refused with a reason (no decompressor
+  bundled), as is anything that isn't a font. The same bytes registered twice are stored once.
+
 ## Open
 - Colour emoji rendering.

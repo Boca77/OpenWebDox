@@ -2,16 +2,21 @@
  * A ready-made formatting toolbar wired to an {@link EditorView}: undo/redo, paragraph style,
  * font and size, bold/italic/underline/strikethrough, text and highlight colour, links,
  * alignment, lists and indents, line and paragraph spacing, tables, images, footnotes, header
- * and footer with page numbers, and (when the app supplies them) comments and page setup.
+ * and footer with page numbers, and (when the app supplies them) comments, page setup and
+ * adding fonts.
  *
  * Apps that build their own UI don't need it: everything here goes through the view's public
  * methods. It renders into an element the app places; labels can be translated, every part
  * can carry the app's own classes, and its default look can be switched off.
  */
 
+import { FontError } from "./fonts.js";
 import type { Alignment, EditorView, FormatState, ListType, ParagraphStyleName } from "./view.js";
 
-/** Every label the toolbar shows or reads out. `table.cell` may use `{rows}` and `{cols}`. */
+/**
+ * Every label the toolbar shows or reads out. `table.cell` may use `{rows}` and `{cols}`; the
+ * `font.*` messages `{file}`, `{families}`, `{mb}` and `{reason}` as their English text does.
+ */
 export const TOOLBAR_STRINGS = {
   "toolbar.label": "Formatting",
   undo: "Undo",
@@ -28,6 +33,13 @@ export const TOOLBAR_STRINGS = {
   "style.h6": "Heading 6",
   "font.label": "Font",
   "size.label": "Font size",
+  "font.add": "Add font",
+  "font.drop": "Drop TTF or OTF font files here, or choose files",
+  "font.added": "Added {families}.",
+  "font.webFont": "{file}: web fonts (WOFF, WOFF2) can't be used. Add the TTF or OTF file.",
+  "font.notAFont": "{file} isn't a font file.",
+  "font.tooLarge": "{file} is over {mb} MB.",
+  "font.failed": "{file} wasn't added: {reason}",
   bold: "Bold",
   italic: "Italic",
   underline: "Underline",
@@ -120,6 +132,19 @@ export interface ToolbarClasses {
   colorBar?: string;
   /** A checkbox row. */
   check?: string;
+  /** The area font files are dropped on (a button that also opens the file picker). */
+  dropZone?: string;
+  /** A panel's line saying what just happened (fonts added, files refused). */
+  status?: string;
+}
+
+/** A font file someone added with the toolbar, for the app to keep in its font library. */
+export interface AddedFont {
+  file: File;
+  /** The file's bytes, as {@link EditorView.addFont} takes them. */
+  data: Uint8Array;
+  /** The families it brings, as the font menu and documents name them. */
+  families: string[];
 }
 
 export interface ToolbarOptions {
@@ -149,6 +174,13 @@ export interface ToolbarOptions {
   onPageSetup?: () => void;
   /** An image the user picked couldn't be read (default: logged). */
   onImageError?: (error: unknown) => void;
+  /**
+   * Shows an Add font button beside the font menu: people drop or pick TTF/OTF files, and
+   * each one that is a usable font comes here before it is added. Keep it in the app's font
+   * library, so everyone who opens the document gets it (their editors call
+   * `view.addFont`). Throw (or reject) to refuse the file; the error's message is shown.
+   */
+  onAddFont?: (font: AddedFont) => void | Promise<void>;
 }
 
 const STYLE_NAMES: readonly ParagraphStyleName[] = ["normal", "title", "subtitle", "h1", "h2", "h3", "h4", "h5", "h6"];
@@ -162,6 +194,9 @@ const DEFAULT_COLORS = [
   "#5f6368", "#c5221f", "#e8710a", "#f9ab00", "#188038", "#1967d2", "#9334e6", "#b31412",
 ];
 const IMAGE_TYPES = "image/png,image/jpeg,image/gif,image/webp,image/bmp";
+const FONT_TYPES = ".ttf,.otf,.ttc,.otc,font/ttf,font/otf,font/collection";
+/** Larger files are refused before they're read (the largest CJK fonts are about 20 MB). */
+const MAX_FONT_MB = 50;
 
 /*
  * Icon paths from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors
@@ -194,6 +229,8 @@ const ICONS: Record<string, string> = {
   footnote: '<path d="m4 19 8-8"/><path d="m12 19-8-8"/><path d="M20 12h-4c0-1.5.44-2 1.5-2.5S20 8.33 20 7c0-.47-.17-.93-.48-1.29a2.1 2.1 0 0 0-2.62-.44c-.42.24-.74.61-.9 1.06"/>',
   margins: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M4 7h16"/><path d="M4 17h16"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  // A T with a plus, in the same style.
+  "font-add": '<path d="M3 7V4h12v3"/><path d="M9 4v16"/><path d="M6 20h6"/><path d="M19 12v8"/><path d="M15 16h8"/>',
   "page-setup": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',
   ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
 };
@@ -271,6 +308,18 @@ const STYLES = `
 :where(.opendox-tb-grid button.on) { background: color-mix(in srgb, var(--opendox-accent, #2f5bd3) 15%, transparent); border-color: var(--opendox-accent, #2f5bd3); }
 :where(.opendox-tb-grid-size) { margin: 8px 0 0; text-align: center; font-variant-numeric: tabular-nums; }
 :where(.opendox-tb-link) { width: 300px; }
+:where(.opendox-tb-fonts) { width: 280px; }
+:where(.opendox-tb-drop) {
+  display: block; width: 100%; min-height: 88px; padding: 16px; font: inherit; color: inherit; text-align: center;
+  background: none; border: 1px dashed color-mix(in srgb, var(--opendox-ui-text, #2b2f36) 55%, transparent);
+  border-radius: 6px; cursor: pointer;
+}
+:where(.opendox-tb-drop:hover) { background: var(--opendox-ui-hover, #eef1f6); }
+:where(.opendox-tb-drop[data-drag], .opendox-tb-button[data-drag]) {
+  border: 1px solid var(--opendox-accent, #2f5bd3); background: color-mix(in srgb, var(--opendox-accent, #2f5bd3) 10%, transparent);
+}
+:where(.opendox-tb-status) { margin: 8px 0 0; overflow-wrap: anywhere; }
+:where(.opendox-tb-status:empty) { display: none; }
 /* Closed panels stay closed whatever display their own rules (or the app's) give them. */
 .opendox-toolbar [hidden] { display: none !important; }
 @media (pointer: coarse) {
@@ -439,6 +488,19 @@ export class Toolbar {
       fonts.map((f) => [f.family ?? "", f.label]),
       (v) => this.view.setFont(v || null),
     );
+    // Fonts the app added (its font library, or a file someone dropped) join the menu.
+    const listFamilies = () => {
+      for (const family of this.view.fontFamilyNames) {
+        const there = [...font.options].find((o) => o.value === family);
+        if (there) delete there.dataset.extra;
+        else font.add(new Option(family, family), font.querySelector<HTMLOptionElement>("[data-extra]"));
+      }
+    };
+    listFamilies();
+    const stop = this.view.on("fonts", () => {
+      if (!this.destroyed) listFamilies();
+    });
+    this.cleanups.push(stop);
     const sizes = this.options.sizes ?? [8, 9, 10, 11, 12, 14, 18, 24, 30, 36];
     const size = this.select(
       "font-size",
@@ -446,7 +508,9 @@ export class Toolbar {
       sizes.map((n) => [String(n), this.numbers.format(n)]),
       (v) => this.view.setFontSize(Number(v) === this.defaultSize ? null : Number(v)),
     );
-    g.append(style, font, size);
+    g.append(style, font);
+    if (this.options.onAddFont) g.append(this.fontAdder(this.options.onAddFont));
+    g.append(size);
     this.refreshers.push((s) => {
       style.value = s.style;
       // A font not in the list (from an opened file or pasted text) is added for as long as
@@ -723,6 +787,100 @@ export class Toolbar {
       this.view.focusEditor();
     });
     return anchor;
+  }
+
+  /**
+   * Add font: a panel with a drop zone (which also opens the file picker). Files can be
+   * dropped on the button itself too. Each usable file goes to the app, then into the editor.
+   */
+  private fontAdder(keep: (font: AddedFont) => void | Promise<void>): HTMLElement {
+    const anchor = this.anchor();
+    const trigger = this.button("font-add", "font-add", this.s["font.add"], null, false);
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-expanded", "false");
+    const panel = this.popoverEl("font-panel", this.s["font.add"]);
+    panel.classList.add("opendox-tb-fonts");
+    panel.setAttribute("role", "dialog");
+    const input = this.el("input", null, undefined, { type: "file", accept: FONT_TYPES, multiple: "", hidden: "" }) as HTMLInputElement;
+    this.name(input, "font-file");
+    const zone = this.el("button", "opendox-tb-drop", this.cls.dropZone, { type: "button" });
+    zone.textContent = this.s["font.drop"];
+    this.name(zone, "font-drop");
+    const status = this.el("p", "opendox-tb-status", this.cls.status, { role: "status" });
+    this.name(status, "font-status");
+    panel.append(zone, status, input);
+    anchor.append(trigger, panel);
+    controls(trigger, panel);
+    const pop = this.panel(trigger, panel);
+    const open = () => {
+      status.textContent = "";
+      pop.open(zone);
+    };
+    this.listen(trigger, "click", () => (pop.isOpen() ? pop.close(false) : open()));
+    this.listen(zone, "click", () => input.click());
+    this.listen(input, "change", () => {
+      const files = [...(input.files ?? [])];
+      input.value = "";
+      void add(files);
+    });
+
+    let busy = Promise.resolve();
+    const add = (files: File[]) => (busy = busy.then(() => this.addFonts(files, keep, status)));
+    for (const target of [trigger, zone]) {
+      const carriesFiles = (e: Event) => (e as DragEvent).dataTransfer?.types.includes("Files") ?? false;
+      const over = (e: Event) => {
+        if (this.locked || !carriesFiles(e)) return;
+        e.preventDefault();
+        (e as DragEvent).dataTransfer!.dropEffect = "copy";
+        target.dataset.drag = "";
+      };
+      this.listen(target, "dragenter", over);
+      this.listen(target, "dragover", over);
+      this.listen(target, "dragleave", () => delete target.dataset.drag);
+      this.listen(target, "drop", (e) => {
+        delete target.dataset.drag;
+        if (this.locked || !carriesFiles(e)) return;
+        e.preventDefault();
+        // Dropped on the button: the panel shows what became of the files.
+        if (!pop.isOpen()) open();
+        void add([...((e as DragEvent).dataTransfer?.files ?? [])]);
+      });
+    }
+    return anchor;
+  }
+
+  /** Checks each file, hands the usable ones to the app, adds them, and says what happened. */
+  private async addFonts(files: File[], keep: (font: AddedFont) => void | Promise<void>, status: HTMLElement): Promise<void> {
+    const problems: string[] = [];
+    const added: string[] = [];
+    for (const file of files) {
+      const say = (key: ToolbarStringKey, extra: Record<string, string> = {}) =>
+        problems.push(fill(this.s[key], { file: file.name, ...extra }));
+      if (file.size > MAX_FONT_MB * 1024 * 1024) {
+        say("font.tooLarge", { mb: this.numbers.format(MAX_FONT_MB) });
+        continue;
+      }
+      const data = new Uint8Array(await file.arrayBuffer());
+      let families: string[];
+      try {
+        families = this.view.fontFamilies(data);
+      } catch (e) {
+        say(e instanceof FontError && e.code === "web-font" ? "font.webFont" : "font.notAFont");
+        continue;
+      }
+      try {
+        await keep({ file, data, families });
+      } catch (e) {
+        say("font.failed", { reason: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
+      if (this.destroyed) return;
+      this.view.addFont(data);
+      for (const f of families) if (!added.includes(f)) added.push(f);
+    }
+    if (this.destroyed) return;
+    const done = added.length ? [fill(this.s["font.added"], { families: added.join(", ") })] : [];
+    status.textContent = [...done, ...problems].join(" ");
   }
 
   /** Whether the link editor is open (an app's link bubble hides while it is). */
@@ -1083,6 +1241,11 @@ function keepInWindow(panel: HTMLElement): void {
 /** Points `button` at the panel it opens, when the panel has an id to point at. */
 function controls(button: HTMLElement, panel: HTMLElement): void {
   if (panel.id) button.setAttribute("aria-controls", panel.id);
+}
+
+/** Puts values into a label's `{name}` slots. */
+function fill(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (slot, name: string) => values[name] ?? slot);
 }
 
 function classList(names: string | undefined): string[] {

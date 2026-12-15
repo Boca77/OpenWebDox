@@ -64,6 +64,12 @@ export interface CreateEditorOptions {
   fonts?: (string | URL)[];
   /** How many of the fonts load before the editor shows (default 2: Noto Sans and Arabic). */
   startupFonts?: number;
+  /**
+   * Fonts from the app's font library, added after the built-in ones (or `fonts`) and listed
+   * in the toolbar's font menu: URLs, or the files' bytes. One that can't be fetched or read
+   * is skipped with a console warning. More can be added later with `view.addFont`.
+   */
+  extraFonts?: (string | URL | ArrayBuffer | Uint8Array)[];
   /** The default font as a family list (default {@link DEFAULT_FAMILIES}). */
   family?: string;
   /** The default size in points (default 11). */
@@ -79,7 +85,7 @@ export interface CreatedEditor {
   editor: Editor;
   view: EditorView;
   toolbar: Toolbar | null;
-  /** Resolves once every font has loaded (the editor works before that). */
+  /** Resolves once every font, `extraFonts` included, has loaded (the editor works before that). */
   fontsLoaded: Promise<void>;
   /** Removes the editor from the page and frees the engine. */
   destroy(): void;
@@ -131,12 +137,26 @@ export async function createEditor(container: HTMLElement, options: CreateEditor
     toolbar = new Toolbar(view, toolbarHost, options.toolbarOptions);
   }
   let destroyed = false;
+  const extras = (options.extraFonts ?? []).map((font) =>
+    typeof font === "string" || font instanceof URL ? fetchFont(font) : Promise.resolve(new Uint8Array(font)),
+  );
+  // A library font that fails mustn't keep the others (or `fontsLoaded`) from arriving.
+  for (const e of extras) e.catch(() => {});
   const fontsLoaded = (async () => {
     for (const bytes of downloads.slice(first)) {
       const data = await bytes;
       if (destroyed) return;
       editor.register_font(data);
       view.relayout();
+    }
+    for (const [i, bytes] of extras.entries()) {
+      try {
+        const data = await bytes;
+        if (destroyed) return;
+        view.addFont(data);
+      } catch (e) {
+        console.warn(`opendox: extra font ${i} skipped:`, e);
+      }
     }
   })();
   return {

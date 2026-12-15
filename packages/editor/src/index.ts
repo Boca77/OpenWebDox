@@ -7,6 +7,8 @@ export type { EditorViewOptions } from "./view.js";
 export { ACCESSIBILITY_STRINGS, CHARACTER_NAMES, ScreenReader } from "./accessibility.js";
 export type { AccessibilityOptions, AccessibilityStringKey, CaretMove } from "./accessibility.js";
 export { DocxError } from "./docx.js";
+export { FontError } from "./fonts.js";
+export type { FontErrorCode } from "./fonts.js";
 export type { DocxErrorCode, DocxWarning } from "./docx.js";
 export { htmlToClip } from "./clipboard.js";
 export type {
@@ -30,4 +32,4 @@ export { LocalCopy } from "./offline.js";
 export type { StateEngine } from "./offline.js";
 export type { CollaborationOptions, ConnectionState, Peer, SyncEngine } from "./collab.js";
 export { Toolbar, TOOLBAR_STRINGS } from "./toolbar.js";
-export type { ToolbarClasses, ToolbarOptions, ToolbarStringKey } from "./toolbar.js";
+export type { AddedFont, ToolbarClasses, ToolbarOptions, ToolbarStringKey } from "./toolbar.js";

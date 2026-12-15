@@ -14,7 +14,7 @@ mod navigation;
 mod pagination;
 mod paragraph;
 
-pub use fonts::{FontId, FontLibrary, GlyphOutline};
+pub use fonts::{font_families, FontId, FontLibrary, GlyphOutline};
 pub use navigation::{CaretRect, PlacedLine, Rect, SelectionRect, TextPosition, Zone};
 pub use pagination::{
     BlockInput, Fragment, Layer, NoteInput, Page, PageGeometry, Paginator, ParagraphInput,

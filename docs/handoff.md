@@ -1,12 +1,12 @@
 # Handoff — what's next (2026-12-15)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D31) before changing anything. This file is the short version: where things stand, what to
+(D1–D32) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M24 are done: the v1 list (D26) is built. At the last stop everything was green
+Milestones M0–M25 are done: the v1 list (D26) is built. At the last stop everything was green
 locally: `cargo test --workspace` (351 tests), clippy, fmt, every browser suite (400 checks)
 and `check:package`.
 `.github/workflows/ci.yml` runs the same on GitHub, plus the storage tests on real PostgreSQL
@@ -80,6 +80,10 @@ document and speaks moves and changes; on by default in `EditorView`, strings in
 `ACCESSIBILITY_STRINGS` (the demo has Macedonian). `npm run e2e:a11y`.
 
 Links (D31) pass `link_target` everywhere: http(s), mailto, tel only.
+
+Fonts (M25, D32): two text fonts ship (Noto Sans, Noto Serif); more come from the app's font
+library through `extraFonts`, `view.addFont` and the toolbar's Add font button (`onAddFont`).
+The demo's library lives in IndexedDB and reaches other tabs. `npm run e2e:fonts`.
 
 The npm package (M24, D31) ships the wasm engine and fonts; `createEditor` from
 `@opendox/editor/engine` is the one-call setup (`demo/minimal.html` uses it). Version 0.1.0,

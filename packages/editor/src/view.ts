@@ -1,6 +1,7 @@
 import { ScreenReader, type AccessibilityHost, type AccessibilityOptions } from "./accessibility.js";
 import { htmlToClip } from "./clipboard.js";
 import { DocxError, type DocxErrorCode, type DocxWarning } from "./docx.js";
+import { FontError, isWebFont } from "./fonts.js";
 import { OBJECT_STRIDE, PageRenderer, type LayoutSource, type RenderStats } from "./renderer.js";
 import {
   parseProps,
@@ -98,6 +99,10 @@ export interface EditorEngine extends LayoutSource {
   link_at(pos: number): string | undefined;
   /** Where a link goes if followed; undefined for anything but web, mail and phone links. */
   link_target(url: string): string | undefined;
+  /** A font file's family names, one per line, without adding it; "" if it isn't a font. */
+  font_families(data: Uint8Array): string;
+  /** Adds a font file; returns its family names, one per line, or "" (nothing added). */
+  add_font(data: Uint8Array): string;
   /** `[start, end]` of the link at the caret. */
   link_range(pos: number): Uint32Array | undefined;
   /** `[bold, italic, size, underline, strikethrough, script]`, size 0 = default */
@@ -444,6 +449,8 @@ export class EditorView {
   private readonly editListeners: (() => void)[] = [];
   private readonly selectionListeners: (() => void)[] = [];
   private readonly remoteListeners: (() => void)[] = [];
+  private readonly fontListeners: (() => void)[] = [];
+  private readonly fontFamilyList: string[] = [];
   private readonly input: HTMLTextAreaElement;
   /** The screen-reader layer, unless the app turned it off. */
   readonly screenReader: ScreenReader | null;
@@ -562,10 +569,16 @@ export class EditorView {
 
   /**
    * Listens for local edits (`"edit"`), changes made elsewhere and applied with
-   * {@link applyRemote} (`"remote"`), or caret/selection moves (`"selection"`).
+   * {@link applyRemote} (`"remote"`), caret/selection moves (`"selection"`), or fonts added
+   * with {@link addFont} (`"fonts"`).
    */
-  on(event: "edit" | "remote" | "selection", listener: () => void): () => void {
-    const lists = { edit: this.editListeners, remote: this.remoteListeners, selection: this.selectionListeners };
+  on(event: "edit" | "remote" | "selection" | "fonts", listener: () => void): () => void {
+    const lists = {
+      edit: this.editListeners,
+      remote: this.remoteListeners,
+      selection: this.selectionListeners,
+      fonts: this.fontListeners,
+    };
     const list = lists[event];
     list.push(listener);
     return () => {
@@ -588,6 +601,7 @@ export class EditorView {
     this.editListeners.length = 0;
     this.remoteListeners.length = 0;
     this.selectionListeners.length = 0;
+    this.fontListeners.length = 0;
   }
 
   /** What the screen-reader layer needs from the view, reading the live selection. */
@@ -707,6 +721,49 @@ export class EditorView {
     this.collapseTo(0, false);
     this.edited();
     return JSON.parse(warnings) as DocxWarning[];
+  }
+
+  // --- fonts -----------------------------------------------------------------------------
+
+  /**
+   * The family names in a font file, without adding it: for checking a file before keeping it
+   * in the app's font library. Throws a {@link FontError} if it can't be used.
+   */
+  fontFamilies(file: ArrayBuffer | Uint8Array): string[] {
+    const data = file instanceof Uint8Array ? file : new Uint8Array(file);
+    return this.checkFont(data, this.engine.font_families(data));
+  }
+
+  /**
+   * Adds a font file (TTF, OTF or a collection) to this editor: from the app's font library
+   * when the editor starts, or one someone just added. Text in its family reflows, and it
+   * joins {@link fontFamilyNames}. Adding a file again changes nothing. Returns its family
+   * names; throws a {@link FontError}, adding nothing, if it can't be used.
+   *
+   * Fonts live in this editor only: a document stores a font's name, not the file, so
+   * everyone who opens the document needs the app to add the same file.
+   */
+  addFont(file: ArrayBuffer | Uint8Array): string[] {
+    const data = file instanceof Uint8Array ? file : new Uint8Array(file);
+    const families = this.checkFont(data, this.engine.add_font(data));
+    const added = families.filter((f) => !this.fontFamilyList.includes(f));
+    this.fontFamilyList.push(...added);
+    this.relayout();
+    if (added.length) for (const l of this.fontListeners) l();
+    return families;
+  }
+
+  /** The families added with {@link addFont}, in the order they came. */
+  get fontFamilyNames(): readonly string[] {
+    return this.fontFamilyList;
+  }
+
+  private checkFont(data: Uint8Array, names: string): string[] {
+    if (names) return names.split("\n");
+    if (isWebFont(data)) {
+      throw new FontError("web-font", "WOFF and WOFF2 web fonts can't be used: add the TTF or OTF file");
+    }
+    throw new FontError("not-a-font", "not a font file, or a damaged one");
   }
 
   // --- images ----------------------------------------------------------------------------

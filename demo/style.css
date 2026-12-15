@@ -1106,6 +1106,52 @@ textarea.field {
 #link-panel {
   width: 20rem;
 }
+/* Add font: the dashed edge is the drop target's outline, so it uses --muted (4.5:1) rather
+   than a hairline token the eye can't find. While a file is dragged over it, or over the
+   button, the edge turns solid and the label takes the accent. */
+#font-panel {
+  width: 18rem;
+}
+#font-panel .drop-zone {
+  display: block;
+  width: 100%;
+  min-height: 5.5rem;
+  padding: 1rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-align: center;
+  background: transparent;
+  border: 1px dashed var(--muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s cubic-bezier(0.2, 0, 0, 1), border-color 0.15s cubic-bezier(0.2, 0, 0, 1);
+}
+#font-panel .drop-zone:hover {
+  background: var(--fill-hover);
+}
+#font-panel .drop-zone[data-drag],
+#font-add[data-drag] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+}
+#font-panel .status {
+  margin: 0.625rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+#font-panel .status:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #font-panel .drop-zone {
+    transition: none;
+  }
+}
 #link-panel .row {
   display: flex;
   gap: 0.5rem;

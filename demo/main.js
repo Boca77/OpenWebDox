@@ -1,5 +1,6 @@
 import init, { Editor } from "../crates/opendox-wasm/pkg/opendox_wasm.js";
 import { Collaboration, DocxError, EditorView, LocalCopy, TOOLBAR_STRINGS, Toolbar } from "../packages/editor/dist/index.js";
+import { openFontLibrary } from "./font-library.js";
 import { setUpImages } from "./images.js";
 import { ACCESSIBILITY_MK, applyI18n, formatDateTime, lang, t } from "./i18n.js";
 import { enhanceSelect, icon, menuKeys, modal, toast } from "./ui.js";
@@ -147,6 +148,7 @@ async function main() {
   await init();
   const editor = new Editor();
   const later = LATER_FONTS.map(fetchFont);
+  const fontLibrary = await openFontLibrary();
   for (const bytes of await Promise.all(STARTUP_FONTS.map(fetchFont))) {
     editor.register_font(bytes);
   }
@@ -170,7 +172,7 @@ async function main() {
     refreshComments();
   };
   let openPageSetup = () => {};
-  const toolbar = setUpToolbar(view, () => openPageSetup());
+  const toolbar = setUpToolbar(view, () => openPageSetup(), fontLibrary);
   const refreshOutline = setUpOutline(view);
   const refreshComments = setUpComments(view, editor);
   const refreshLinkBubble = setUpLinkBubble(view, editor, toolbar);
@@ -193,6 +195,9 @@ async function main() {
       editor.register_font(await bytes);
       view.relayout();
     }
+    // Then the fonts people added (the font library), and any another tab adds from now on.
+    for (const data of await fontLibrary.all()) addLibraryFont(view, data);
+    fontLibrary.onAdded((data) => addLibraryFont(view, data));
   })();
   // Characters still drawn as boxes once the bundled fonts are in: fetch a font for them.
   const loadForMissing = setUpFontFallback(editor, view);
@@ -393,9 +398,18 @@ const SWATCHES = [
  * The editor package's toolbar, in the page's language and wearing the demo's own classes
  * (its default look is off). Ids keep their old names, which the browser checks use.
  */
-function setUpToolbar(view, openPageSetup) {
-  // Placeholders survive: the toolbar fills in {rows} and {cols} itself.
-  const strings = Object.fromEntries(Object.keys(TOOLBAR_STRINGS).map((k) => [k, t(k, { rows: "{rows}", cols: "{cols}" })]));
+function addLibraryFont(view, data) {
+  try {
+    view.addFont(data);
+  } catch (e) {
+    console.warn("font library: a stored font couldn't be added", e);
+  }
+}
+
+function setUpToolbar(view, openPageSetup, fontLibrary) {
+  // Placeholders survive: the toolbar fills them in itself.
+  const slots = Object.fromEntries(["rows", "cols", "file", "families", "mb", "reason"].map((k) => [k, `{${k}}`]));
+  const strings = Object.fromEntries(Object.keys(TOOLBAR_STRINGS).map((k) => [k, t(k, slots)]));
   const toolbar = new Toolbar(view, $("format-bar"), {
     strings,
     locale: document.documentElement.lang,
@@ -421,7 +435,10 @@ function setUpToolbar(view, openPageSetup) {
       swatchTool: "swatch-tool",
       colorBar: "bar",
       check: "check",
+      dropZone: "drop-zone",
+      status: "status",
     },
+    onAddFont: (font) => fontLibrary.add(font),
     onComment: () => view.onCommentRequest?.(),
     onPageSetup: openPageSetup,
     onImageError: (err) => {

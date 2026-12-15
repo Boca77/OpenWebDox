@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
@@ -19,6 +20,8 @@ pub struct FontLibrary {
     pub(crate) cx: FontContext,
     files: Vec<Blob<u8>>,
     by_blob: HashMap<u64, FontId>,
+    /// Files by a hash of their bytes, so the same file registered twice is stored once.
+    by_content: HashMap<u64, Vec<FontId>>,
 }
 
 impl Default for FontLibrary {
@@ -40,15 +43,27 @@ impl FontLibrary {
             },
             files: Vec::new(),
             by_blob: HashMap::new(),
+            by_content: HashMap::new(),
         }
     }
 
     /// Registers a font file (TTF, OTF or a collection) and returns its id. Its family names
-    /// become usable in [`crate::TextStyle::font_family`].
+    /// become usable in [`crate::TextStyle::font_family`]. A file already registered (the same
+    /// bytes) isn't added again: its existing id comes back.
     pub fn register(&mut self, data: Vec<u8>) -> FontId {
+        let key = content_key(&data);
+        if let Some(ids) = self.by_content.get(&key) {
+            if let Some(&id) = ids
+                .iter()
+                .find(|id| self.data(**id) == Some(data.as_slice()))
+            {
+                return id;
+            }
+        }
         let blob = Blob::new(Arc::new(data));
         let id = FontId(self.files.len() as u32);
         self.by_blob.insert(blob.id(), id);
+        self.by_content.entry(key).or_default().push(id);
         self.cx.collection.register_fonts(blob.clone(), None);
         self.files.push(blob);
         id
@@ -84,6 +99,33 @@ impl FontLibrary {
             svg_path: pen.0,
         })
     }
+}
+
+/// The family names a font file brings (one per family; a collection may have several), as
+/// [`crate::TextStyle::font_family`] would name them, without registering it anywhere. Empty
+/// if it isn't a font file layout can use: WOFF and WOFF2 web fonts aren't, nor is anything
+/// damaged.
+pub fn font_families(data: &[u8]) -> Vec<String> {
+    let mut collection = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: false,
+    });
+    let found = collection.register_fonts(Blob::new(Arc::new(data.to_vec())), None);
+    let mut names: Vec<String> = Vec::new();
+    for (family, _) in found {
+        if let Some(name) = collection.family_name(family) {
+            if !names.iter().any(|n| n == name) {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    names
+}
+
+fn content_key(data: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    data.hash(&mut h);
+    h.finish()
 }
 
 /// A glyph outline as SVG path data in font units, with y pointing down (so it can be drawn

@@ -18,8 +18,10 @@ caret stops, not bytes or UTF-16 units. **Lengths** are points (1/72 inch).
 | `DEFAULT_FAMILIES` | `"Noto Sans, Noto Sans Arabic, Noto Emoji"`. |
 
 `createEditor` options: `toolbar` (an element, or `false`), `toolbarOptions`, `view` (see
-`EditorView`), `fonts` (URLs, replacing the bundled ones), `startupFonts` (how many load
-before the editor shows, default 2), `family`, `size` (default 11), `text`, `wasm`.
+`EditorView`), `fonts` (URLs, replacing the bundled ones), `extraFonts` (your font library's
+fonts, added after the bundled ones and listed in the font menu: URLs or bytes; one that
+fails is skipped with a console warning), `startupFonts` (how many load before the editor
+shows, default 2), `family`, `size` (default 11), `text`, `wasm`.
 
 ### `Editor` (selected)
 
@@ -27,7 +29,7 @@ The view calls most of `Editor` for you. What apps call directly:
 
 | Method | |
 |---|---|
-| `register_font(bytes)` | Adds a font file (TTF/OTF). Call `view.relayout()` after. |
+| `register_font(bytes)` | Adds a font file (TTF/OTF) without listing it anywhere; for the fonts your page always loads. Call `view.relayout()` after. Fonts people add go through `view.addFont`. |
 | `set_default_font(families, size)` | The document's default font, as a CSS-style family list. |
 | `set_symbol_font(family)` | Font for list bullets and checkboxes. |
 | `export_pdf(title)` / `export_docx(title)` | The document as file bytes. |
@@ -101,6 +103,33 @@ editing) and returns a list of `DocxWarning` keys for what had to change. It thr
 `remoteSelections`, `applyRemote(anchor, focus, docChanged)` (used by `Collaboration`),
 `screenReader`.
 
+## Fonts
+
+The package ships two text fonts, Noto Sans and Noto Serif (four faces each), plus Noto Sans
+Arabic, Noto Emoji and Noto Sans Symbols 2 (list bullets) for what they lack. Any other font
+comes from **your app's font library**: you keep the files (on your server, per organisation
+or per user) and give them to every editor.
+
+- At start: `createEditor(el, { extraFonts: [...urls] })`, or `view.addFont(bytes)` for each.
+- While open: call `view.addFont(bytes)` when your library gains a font (someone else added
+  one), so it reaches people already editing.
+- From people: `Toolbar`'s `onAddFont` shows an Add font button beside the font menu. Files
+  dropped on it, dropped in its panel or picked in its file dialog are checked, then handed to
+  `onAddFont({ file, data, families })` to keep; once that returns they're added and listed.
+  Throw to refuse one: your message is shown.
+
+`view.addFont(bytes)` returns the font's family names (`["Roboto"]`) and fires the view's
+`"fonts"` event; the toolbar's menu lists every family added this way. `view.fontFamilies(bytes)`
+reads the names without adding. `view.fontFamilyNames` lists what was added. Both throw a
+`FontError` (`code`: `"web-font"` for WOFF/WOFF2, which must be converted to TTF/OTF first;
+`"not-a-font"`). Adding a file twice changes nothing.
+
+**A document stores a font's name, not the file.** Someone without the file sees the next
+font in the list instead, with different line and page breaks. That's why added fonts belong
+in your library rather than one person's browser. For server-side PDF exports, put the same
+files in the server's `--fonts` folder. Check a font's licence lets you share it with your
+users before keeping it.
+
 ## `Toolbar`
 
 `new Toolbar(view, element, options?)`; `destroy()`, `refresh()`, `control(name)`,
@@ -108,7 +137,8 @@ editing) and returns a list of `DocxWarning` keys for what had to change. It thr
 
 Options: `strings` (over `TOOLBAR_STRINGS`), `locale`, `fonts`, `sizes`, `defaultSize`,
 `colors`, `idPrefix`, `classes` (every part, see `ToolbarClasses`), `theme` (`false` for no
-default look), `onComment` and `onPageSetup` (show those buttons), `onImageError`.
+default look), `onComment` and `onPageSetup` (show those buttons), `onAddFont` (shows Add
+font; see Fonts), `onImageError`.
 
 ## `Collaboration`
 

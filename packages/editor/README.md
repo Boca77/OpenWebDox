@@ -45,6 +45,28 @@ await createEditor(el, {
 
 Only plain ES modules in the browser are tested (no bundler).
 
+### Fonts
+
+Two text fonts ship with the package: Noto Sans and Noto Serif. Others come from your app's
+font library, which you keep and serve:
+
+```ts
+const { view } = await createEditor(el, {
+  extraFonts: ["/fonts/Roboto-Regular.ttf", "/fonts/Roboto-Bold.ttf"],
+  toolbarOptions: {
+    // Shows an Add font button: people drop or pick TTF/OTF files.
+    onAddFont: async ({ file, data, families }) => {
+      await fetch("/api/fonts", { method: "POST", body: data }); // keep it for everyone
+    },
+  },
+});
+// A font someone else added while this editor is open:
+view.addFont(bytes);
+```
+
+A document stores a font's name, not the file, so everyone editing it needs the same files:
+otherwise they see a stand-in font with different line and page breaks.
+
 ## Collaboration
 
 Run the sync server (see the repository's `docs/self-hosting.md`; Docker image and
@@ -77,6 +99,7 @@ Documents live in your PostgreSQL, MySQL/MariaDB or SQLite database, never with 
 | `Collaboration` | real-time sync with the opendox server, remote carets |
 | `LocalCopy` | the document on this device (IndexedDB), for offline edits |
 | `DocxError` | why a Word file couldn't be opened |
+| `FontError` | why a font file couldn't be added (`"web-font"`, `"not-a-font"`) |
 | `ScreenReader` | the screen-reader layer every `EditorView` has |
 
 Everything the toolbar does goes through `EditorView`'s public methods, so an app can build
