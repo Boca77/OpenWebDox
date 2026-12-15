@@ -23,7 +23,8 @@ crates/
   opendox-export   PDF (from layout, print-exact) and .docx (from the model) export
   opendox-import   .docx import into plain `Content` the model writes in one change
 packages/
-  editor           TS: canvas renderer, input (hidden textarea, IME), selection, collaboration
+  editor           TS: canvas renderer, input (hidden textarea, IME), selection, collaboration,
+                   toolbar, screen-reader copy; ships the wasm + fonts (`@opendox/editor/engine`)
 demo/              dev harness page (plain ES modules, no bundler)
 scripts/serve.mjs  zero-dependency static server for the demo
 docs/
@@ -84,6 +85,8 @@ npm run e2e:import     # opening Word files: button, undo, list of changes, bad 
 npm run e2e:toolbar    # the package's Toolbar with its default look, on demo/minimal.html (needs serve)
 npm run sync-server    # sync server at ws://127.0.0.1:5175 (SQLite in the temp folder; --memory)
 npm run e2e:collab     # two-tab collaboration checks (needs serve + sync-server running)
+npm run e2e:a11y       # screen-reader copy, speech, accessibility tree (needs serve)
+npm run check:package  # pack @opendox/editor, install it in an empty folder, run it in Chrome
 npm run setup-db -- --database-url URL   # create the opendox_* tables (PostgreSQL/MySQL)
 ```
 

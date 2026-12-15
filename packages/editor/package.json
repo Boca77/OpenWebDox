@@ -1,16 +1,53 @@
 {
   "name": "@opendox/editor",
-  "version": "0.0.0",
-  "description": "Canvas renderer and input layer for opendox",
+  "version": "0.1.0",
+  "description": "Collaborative, paginated document editor for the browser: print-exact layout from a Rust/WebAssembly engine, a ready-made toolbar, real-time sync, Word and PDF.",
   "license": "MIT",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./engine": {
+      "types": "./dist/engine.d.ts",
+      "default": "./dist/engine.js"
+    },
+    "./wasm/*": "./wasm/*",
+    "./fonts/*": "./fonts/*",
+    "./package.json": "./package.json"
+  },
   "files": [
-    "dist"
+    "dist",
+    "wasm",
+    "fonts",
+    "README.md",
+    "LICENSE"
   ],
+  "sideEffects": false,
+  "keywords": [
+    "editor",
+    "document",
+    "collaborative",
+    "crdt",
+    "wysiwyg",
+    "docx",
+    "pdf",
+    "wasm",
+    "word-processor"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Boca77/OpenWebDox.git",
+    "directory": "packages/editor"
+  },
+  "homepage": "https://github.com/Boca77/OpenWebDox#readme",
+  "bugs": "https://github.com/Boca77/OpenWebDox/issues",
   "scripts": {
-    "build": "tsc -p ."
+    "build": "node ../../scripts/copy-engine.mjs && tsc -p .",
+    "prepack": "node ../../scripts/copy-engine.mjs && tsc -p . && node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
   },
   "devDependencies": {
     "typescript": "7.0.2"

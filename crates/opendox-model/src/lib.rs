@@ -34,7 +34,7 @@ pub use content::{
 pub use document::{Anchor, Document, Paragraph, Version};
 pub use error::ModelError;
 pub use format::{
-    Align, CharFormat, FormatChange, FormatRun, ListFormat, ListKind, ParagraphChange,
+    link_target, Align, CharFormat, FormatChange, FormatRun, ListFormat, ListKind, ParagraphChange,
     ParagraphFormat, Script, SlotFormat, MAX_LIST_LEVEL,
 };
 pub use header::{FieldKind, FieldRef};

@@ -51,7 +51,7 @@ const ALT = 1;
 const CTRL = 2;
 const SHIFT = 8;
 const KEYS = {
-  Enter: [13, "Enter"], u: [85, "KeyU"], k: [75, "KeyK"], ".": [190, "Period"], "%": [53, "Digit5"],
+  Enter: [13, "Enter"], Escape: [27, "Escape"], u: [85, "KeyU"], k: [75, "KeyK"], ".": [190, "Period"], "%": [53, "Digit5"],
 };
 async function key(k, modifiers = 0) {
   const [code, physical] = KEYS[k];
@@ -147,6 +147,17 @@ await type("example.org/was");
 await key("Enter");
 check("Enter applies the link", (await ev("window.opendox.editor.link_at(17)")) === "example.org/was");
 check("link text drawn blue", (await drawn(0)).colors.includes(0x1155cc));
+
+// 5b. A script isn't a link: the field says so and nothing changes; nor through the API.
+await select(20, 24);
+await key("k", CTRL);
+await type("javascript:alert(1)");
+await key("Enter");
+check("a script address is refused in the field", (await ev("document.getElementById('link-url').getAttribute('aria-invalid')")) === "true" && !(await hidden("link-panel")));
+check("…and not stored", (await ev("window.opendox.editor.link_at(21)")) === undefined);
+check("the API refuses it too", await ev("(() => { try { window.opendox.view.setLink('data:text/html,x'); return false; } catch { return true; } })()"));
+await key("Escape");
+check("Escape closes the field", await hidden("link-panel"));
 
 // 6. The bubble shows with the caret in the link; typing after the link isn't linked.
 let [x, y] = await clientOf(17);

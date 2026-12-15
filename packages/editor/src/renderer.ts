@@ -173,6 +173,15 @@ export class PageRenderer {
     return { pages: pageCount, drawn, glyphs, ms: performance.now() - start };
   }
 
+  /** Removes the pages and stops watching them. */
+  destroy(): void {
+    this.observer?.disconnect();
+    for (const page of this.pageEls) page.remove();
+    this.pageEls.length = 0;
+    this.stale.clear();
+    this.near.clear();
+  }
+
   /** Paints every stale page now, wherever it is (before printing or a screenshot of all). */
   paintAll(): void {
     this.pageEls.forEach((page, i) => {

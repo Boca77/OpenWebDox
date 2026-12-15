@@ -19,5 +19,9 @@ wasm-bindgen.workspace = true
 # Already compiled in through Loro; comments go to the editor as JSON.
 serde_json.workspace = true
 
+[dev-dependencies]
+# Reading .docx parts back in tests.
+miniz_oxide.workspace = true
+
 [lints]
 workspace = true

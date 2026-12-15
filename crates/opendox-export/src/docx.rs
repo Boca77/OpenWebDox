@@ -122,6 +122,8 @@ pub fn docx(doc: &Document, options: &DocxOptions) -> Result<Vec<u8>, ExportErro
         .iter()
         .flat_map(|f| &f.runs)
         .filter_map(|r| r.format.link.as_ref())
+        // Links that aren't safe to follow are written as plain text.
+        .filter(|url| opendox_model::link_target(url).is_some())
     {
         if !urls.contains(url) {
             urls.push(url.clone());
@@ -323,11 +325,12 @@ pub fn docx(doc: &Document, options: &DocxOptions) -> Result<Vec<u8>, ExportErro
     // to a part: each of those parts gets the same set as the document.
     let mut shared = String::new();
     for (n, url) in urls.iter().enumerate() {
+        let target = opendox_model::link_target(url).unwrap_or_default();
         let _ = write!(
             shared,
             r#"<Relationship Id="rIdLink{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{}" TargetMode="External"/>"#,
             n + 1,
-            escape(url)
+            escape(&target)
         );
     }
     for id in &media.order {

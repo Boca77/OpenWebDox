@@ -43,6 +43,7 @@ export const TOOLBAR_STRINGS = {
   "link.insert": "Insert link",
   "link.apply": "Apply",
   "link.remove": "Remove link",
+  "link.invalid": "Enter a web or email address",
   "comment.add": "Comment",
   "align.label": "Alignment",
   "align.left": "Left",
@@ -677,6 +678,11 @@ export class Toolbar {
     apply.textContent = this.s["link.apply"];
     this.name(apply, "link-apply");
     row.append(input, apply);
+    // A refused address stays marked until it's edited.
+    this.listen(input, "input", () => {
+      input.setCustomValidity("");
+      input.removeAttribute("aria-invalid");
+    });
     const actions = this.el("div", "opendox-tb-popover-actions", this.cls.popoverActions);
     const remove = this.el("button", "opendox-tb-secondary", this.cls.secondary, { type: "button" });
     this.name(remove, "link-remove");
@@ -700,6 +706,13 @@ export class Toolbar {
     this.listen(trigger, "click", () => (pop.isOpen() ? pop.close(false) : open()));
     this.listen(form, "submit", (e) => {
       e.preventDefault();
+      if (input.value.trim() && !this.view.linkTarget(input.value)) {
+        // Not an address (or a script): say so in the field and keep it open.
+        input.setCustomValidity(this.s["link.invalid"]);
+        input.setAttribute("aria-invalid", "true");
+        input.reportValidity();
+        return;
+      }
       if (input.value.trim()) this.view.setLink(input.value);
       pop.close(false);
       this.view.focusEditor();

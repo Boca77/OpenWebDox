@@ -1,0 +1,125 @@
+# Checks every push and pull request: Rust formatting, lints and tests; the storage tests
+# against real PostgreSQL and MySQL; and the browser suites against the built demo, the sync
+# server and the packed npm package.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Lints
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  storage:
+    # The SQL adapters against real databases (skipped in the `rust` job, which has none).
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: opendox
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: mysql
+          MYSQL_DATABASE: opendox
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pmysql" --health-interval 5s
+          --health-timeout 5s --health-retries 30
+    env:
+      OPENDOX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/opendox
+      OPENDOX_TEST_MYSQL_URL: mysql://root:mysql@127.0.0.1:3306/opendox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Storage tests (SQLite, PostgreSQL, MySQL)
+        run: cargo test -p opendox-server --locked --test storage -- --nocapture
+
+  browser:
+    runs-on: ubuntu-24.04
+    env:
+      CHROME: google-chrome
+      # Loro builds C code for wasm32; the default C compiler can't target it.
+      CC_wasm32_unknown_unknown: clang
+      AR_wasm32_unknown_unknown: llvm-ar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: System packages (clang for wasm, pdftotext for the PDF checks)
+        run: sudo apt-get update && sudo apt-get install -y clang llvm poppler-utils
+      - name: Let headless Chrome use its sandbox
+        # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - name: Build (wasm + editor package)
+        run: npm run build
+      - name: Build the sync server
+        run: cargo build -p opendox-server --locked
+      - name: Start the demo and the sync server
+        id: start
+        run: |
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          nohup npm run serve > "$RUNNER_TEMP/serve.log" 2>&1 &
+          nohup target/debug/opendox-server --memory > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 60); do
+            curl -sf http://127.0.0.1:5174/demo/ > /dev/null && curl -s http://127.0.0.1:5175/ > /dev/null && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/serve.log" "$RUNNER_TEMP/server.log"
+          exit 1
+      # Each suite is its own step so one failure doesn't hide the others.
+      - { name: e2e, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e }
+      - { name: e2e images, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:images }
+      - { name: e2e lists, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:lists }
+      - { name: e2e formats, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:formats }
+      - { name: e2e pages, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:pages }
+      - { name: e2e editing, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:editing }
+      - { name: e2e comments, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:comments }
+      - { name: e2e footnotes, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:footnotes }
+      - { name: e2e import, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:import }
+      - { name: e2e toolbar, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:toolbar }
+      - { name: e2e a11y, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:a11y }
+      - { name: e2e collab, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:collab }
+      - { name: package, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run check:package }
+      - name: Server log
+        if: failure()
+        run: cat "$RUNNER_TEMP/server.log"

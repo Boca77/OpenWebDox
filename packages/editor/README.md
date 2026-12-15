@@ -1,0 +1,112 @@
+# @opendox/editor
+
+A document editor for the browser in the Google Docs class: pages, print-exact layout,
+real-time collaboration, comments, footnotes, tables, images, Word import and export, PDF
+export. Layout runs in a Rust engine compiled to WebAssembly, so every browser (and the
+server, for PDFs) breaks lines and pages identically.
+
+```sh
+npm install @opendox/editor
+```
+
+## Quick start
+
+```html
+<main id="doc"></main>
+<script type="module">
+  import { createEditor } from "@opendox/editor/engine";
+
+  const { view } = await createEditor(document.getElementById("doc"));
+  view.focusEditor();
+</script>
+```
+
+`createEditor` loads the engine (about 5 MB, 2 MB compressed) and the bundled Noto fonts,
+puts the package's toolbar just before the element, and returns `{ editor, view, toolbar,
+fontsLoaded, destroy }`. Give the element room to scroll: pages stack inside it.
+
+```css
+#doc { display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 24px; }
+```
+
+### Bundlers
+
+The engine and fonts are found with `new URL("…", import.meta.url)`, which Vite, webpack 5,
+Rollup and esbuild (with its file loader) copy into your build. If yours doesn't, copy
+`node_modules/@opendox/editor/wasm` and `/fonts` to your public folder and pass their
+URLs:
+
+```ts
+await createEditor(el, {
+  wasm: "/opendox/opendox_wasm_bg.wasm",
+  fonts: ["/opendox/fonts/NotoSans-Regular.ttf", "/opendox/fonts/NotoSansArabic-Regular.ttf"],
+});
+```
+
+Only plain ES modules in the browser are tested (no bundler).
+
+## Collaboration
+
+Run the sync server (see the repository's `docs/self-hosting.md`; Docker image and
+binaries) and connect:
+
+```ts
+import { Collaboration, LocalCopy } from "@opendox/editor";
+
+const { editor, view } = await createEditor(el);
+const local = await LocalCopy.open(editor, docId); // optional: keeps offline edits
+local?.attach(view);
+const collab = new Collaboration(editor, view, `wss://docs.example.com/doc/${docId}`, {
+  name: user.name,
+  color: user.color,
+  token, // signed by your backend; see self-hosting.md
+});
+collab.onStatus = (state, peers) => render(state, peers);
+collab.connect();
+```
+
+Documents live in your PostgreSQL, MySQL/MariaDB or SQLite database, never with us.
+
+## What's in the box
+
+| | |
+|---|---|
+| `createEditor`, `loadEngine`, `Editor`, `BUNDLED_FONTS` | `@opendox/editor/engine`: the bundled engine and fonts |
+| `EditorView` | the editor: pages, caret, selection, keyboard, mouse, IME, clipboard, commands |
+| `Toolbar` | a ready-made toolbar; translatable, restylable, or leave it out |
+| `Collaboration` | real-time sync with the opendox server, remote carets |
+| `LocalCopy` | the document on this device (IndexedDB), for offline edits |
+| `DocxError` | why a Word file couldn't be opened |
+| `ScreenReader` | the screen-reader layer every `EditorView` has |
+
+Everything the toolbar does goes through `EditorView`'s public methods, so an app can build
+its own UI instead. The comment cards, outline, link bubble and image panel in the repository's
+demo are app code of that kind, to copy from. The full API is in
+[docs/api.md](https://github.com/Boca77/OpenWebDox/blob/main/docs/api.md).
+
+### Exports
+
+```ts
+const pdf = editor.export_pdf("Title");   // Uint8Array, print-exact
+const docx = editor.export_docx("Title"); // Uint8Array
+const warnings = view.importDocx(await file.arrayBuffer()); // throws DocxError
+```
+
+## Accessibility
+
+The pages are canvases, so every `EditorView` keeps a hidden HTML copy of the document for
+screen readers (headings, lists, tables, links, image alt text, notes) and speaks what the
+caret lands on while editing. Its phrases are English by default; pass
+`{ view: { accessibility: { strings, characterNames } } }` to translate them. It has been
+checked against the browser's accessibility tree, not yet with every screen reader.
+
+## Theming
+
+The editor's own marks (caret, selection, image handles) read `--opendox-accent`,
+`--opendox-selection`, `--opendox-selection-blurred`, `--opendox-caret` and
+`--opendox-ui-font`. The toolbar takes `strings`, `classes` for every part, or
+`theme: false` to style it entirely yourself.
+
+## Licence
+
+MIT. The bundled Noto fonts are under the SIL Open Font License 1.1 (`fonts/OFL.txt`).

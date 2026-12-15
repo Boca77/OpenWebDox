@@ -431,5 +431,32 @@ only).
 - Edits still go to the other people before the database: waiting would add its delay to every
   keystroke. If the server dies in between, the editors send the edit again on reconnecting.
 
+## D30 — Screen readers read a hidden HTML copy; the textarea stays the input (2026-12-15)
+- The canvas means nothing to assistive technology, so `ScreenReader` keeps a visually hidden
+  copy of the document as ordinary HTML (headings, lists, tables, links, images by alt text,
+  header, footer, footnotes) for browse mode, built from `Editor.structure()`: one JSON line
+  per block, so a rebuild replaces only the blocks whose line changed (a 210-page document:
+  about 20 ms to build, under 10 ms to update). It is rebuilt 400 ms after the last change.
+- While typing, the hidden textarea keeps focus and an `aria-live` region speaks what changed:
+  the character, word or line moved over, what was selected or deleted, formats turned on or
+  off, list, table, header or footnote entered. The textarea's own value is not mirrored: doing
+  that well is a large job (and what braille displays want), so it is left for later.
+- Rejected: `contenteditable` as the input (the browser would fight our layout and IME
+  handling) and per-glyph ARIA on the canvas (unreadable and huge).
+- All words come from a string table (`ACCESSIBILITY_STRINGS`, `CHARACTER_NAMES`) the app
+  overrides; the demo has Macedonian.
+
+## D31 — One link rule everywhere; the npm package carries its engine (2026-12-15)
+- `link_target` (model) decides what a link may point to: http(s), mailto and tel, with bare
+  domains made https. `EditorView.setLink` refuses anything else, the toolbar says so in the
+  field, and PDF and .docx export drop links that fail it, so a `javascript:` link that arrives
+  by sync or paste can't be clicked in an exported file or in the demo's link bubble.
+- `@opendox/editor` ships the wasm engine and the Noto fonts it lays out with (about 7 MB
+  packed), and `@opendox/editor/engine`'s `createEditor` does what the demo's setup does. An
+  app gets a working editor from one import, without a Rust toolchain. Apps that bring their
+  own fonts can skip the entry and build the engine themselves.
+- Comment cards, outline, link bubble and image panel still stay app code (D27): they need
+  layout decisions each app makes differently.
+
 ## Open
 - Colour emoji rendering.

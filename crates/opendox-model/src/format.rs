@@ -93,6 +93,56 @@ pub struct CharFormat {
     pub link: Option<String>,
 }
 
+/// Where a link really goes, or `None` if it isn't one to follow: web (`http`, `https`), mail
+/// (`mailto`) and phone (`tel`) links as they are; a bare address (`example.com/page`) or one
+/// starting `//` over `https`. Everything else is refused: `javascript:`, `data:`, `file:` and
+/// any other scheme, and text that isn't an address.
+///
+/// Links are stored as people type them; use this wherever one is opened or written out,
+/// since a collaborator's client can store any text as a link.
+pub fn link_target(url: &str) -> Option<String> {
+    let url = url.trim();
+    if url.is_empty() || url.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if let Some(rest) = url.strip_prefix("//") {
+        return (!rest.is_empty()).then(|| format!("https:{url}"));
+    }
+    let scheme_len = url.find(':').filter(|&i| {
+        let s = &url[..i];
+        s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+    });
+    if let Some(i) = scheme_len {
+        let scheme = url[..i].to_ascii_lowercase();
+        let rest = &url[i + 1..];
+        // "localhost:8080/x" has no scheme, only a port.
+        let port =
+            rest.chars().next().is_some_and(|c| c.is_ascii_digit()) && !url[..i].contains('.');
+        if !port || scheme != "localhost" {
+            return match scheme.as_str() {
+                "http" | "https" => rest.starts_with("//").then(|| url.to_owned()),
+                "mailto" | "tel" => (!rest.is_empty()).then(|| url.to_owned()),
+                _ => None,
+            };
+        }
+    }
+    // A bare address: a host with a dot and a letters-only ending, or localhost.
+    let host = url.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    let name = host.split(':').next().unwrap_or("");
+    let tld = name.rsplit('.').next().unwrap_or("");
+    let looks = name == "localhost"
+        || (name.contains('.')
+            && tld.len() >= 2
+            && tld.chars().all(|c| c.is_alphabetic())
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '.' || c == '-'));
+    looks.then(|| format!("https://{url}"))
+}
+
 /// Superscript or subscript.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Script {

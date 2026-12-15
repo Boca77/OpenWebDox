@@ -1,3 +1,4 @@
+import { ScreenReader, type AccessibilityHost, type AccessibilityOptions } from "./accessibility.js";
 import { htmlToClip } from "./clipboard.js";
 import { DocxError, type DocxErrorCode, type DocxWarning } from "./docx.js";
 import { OBJECT_STRIDE, PageRenderer, type LayoutSource, type RenderStats } from "./renderer.js";
@@ -95,6 +96,8 @@ export interface EditorEngine extends LayoutSource {
   /** Links the selection (or the link at a caret, or inserts the URL); returns `[start, end]`. */
   set_link(anchor: number, focus: number, url: string): Uint32Array;
   link_at(pos: number): string | undefined;
+  /** Where a link goes if followed; undefined for anything but web, mail and phone links. */
+  link_target(url: string): string | undefined;
   /** `[start, end]` of the link at the caret. */
   link_range(pos: number): Uint32Array | undefined;
   /** `[bold, italic, size, underline, strikethrough, script]`, size 0 = default */
@@ -186,6 +189,22 @@ export interface EditorEngine extends LayoutSource {
   /** Returns where the caret goes. */
   delete_image(id: string): number;
   is_over_text(page: number, x: number, y: number): boolean;
+  /** The document's blocks for the screen-reader copy: `positions<tab>JSON` per line. */
+  structure(): string;
+  /** JSON parts of the range, for speaking it. */
+  speech_parts(start: number, end: number): string;
+  /** The marker of the list item at `pos` ("1.", "●"…). */
+  list_marker(pos: number): string | undefined;
+}
+
+/** Options for {@link EditorView}. */
+export interface EditorViewOptions {
+  /**
+   * The screen-reader layer: a hidden HTML copy of the document and spoken feedback while
+   * editing. On by default; pass options to translate it, or `false` to leave it out (only
+   * if the app provides its own).
+   */
+  accessibility?: AccessibilityOptions | false;
 }
 
 /** Where an image is drawn: page and bounding box in points, its drawn size and rotation. */
@@ -426,6 +445,10 @@ export class EditorView {
   private readonly selectionListeners: (() => void)[] = [];
   private readonly remoteListeners: (() => void)[] = [];
   private readonly input: HTMLTextAreaElement;
+  /** The screen-reader layer, unless the app turned it off. */
+  readonly screenReader: ScreenReader | null;
+  /** Ends every listener the view added to the page. */
+  private readonly abort = new AbortController();
   private anchor = 0;
   private focus = 0;
   private upstream = false;
@@ -433,6 +456,8 @@ export class EditorView {
   private goalX: number | null = null;
   private composing = false;
   private dragging = false;
+  /** The selection when the pointer went down, for saying what a click or drag changed. */
+  private pressedAt: { anchor: number; focus: number } | null = null;
   /** The last press, to count double and triple clicks. */
   private lastClick = { x: 0, y: 0, time: 0, count: 0 };
   /** Id of the selected image, if one is selected instead of text. */
@@ -452,6 +477,7 @@ export class EditorView {
   constructor(
     private readonly engine: EditorEngine,
     private readonly container: HTMLElement,
+    options: EditorViewOptions = {},
   ) {
     if (!document.getElementById(STYLE_ID)) {
       const style = document.createElement("style");
@@ -461,28 +487,40 @@ export class EditorView {
     }
     container.classList.add("opendox-editor");
     this.renderer = new PageRenderer(engine, container);
+    this.screenReader = options.accessibility === false ? null : new ScreenReader(this.readerHost(), options.accessibility);
 
     this.input = document.createElement("textarea");
     this.input.className = "opendox-input";
-    this.input.setAttribute("aria-label", "Document text");
+    this.input.setAttribute("aria-label", this.screenReader?.editorLabel ?? "Document text");
+    this.input.setAttribute("aria-multiline", "true");
     this.input.setAttribute("autocapitalize", "off");
     this.input.setAttribute("autocomplete", "off");
     this.input.spellcheck = false;
     container.append(this.input);
 
-    container.addEventListener("pointerdown", (e) => this.onPointerDown(e));
-    container.addEventListener("pointermove", (e) => this.onPointerMove(e));
-    container.addEventListener("pointerup", (e) => this.onPointerUp(e));
-    container.addEventListener("pointercancel", () => {
-      this.dragging = false;
-      this.gesture = null;
-      this.drawSelection();
-    });
-    container.addEventListener("dragover", (e) => {
-      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
-    });
-    container.addEventListener("drop", (e) => this.onDrop(e));
-    container.addEventListener("contextmenu", (e) => this.onContextMenu(e));
+    // Container listeners go when the view does; the textarea goes with its listeners.
+    const signal = this.abort.signal;
+    container.addEventListener("pointerdown", (e) => this.onPointerDown(e), { signal });
+    container.addEventListener("pointermove", (e) => this.onPointerMove(e), { signal });
+    container.addEventListener("pointerup", (e) => this.onPointerUp(e), { signal });
+    container.addEventListener(
+      "pointercancel",
+      () => {
+        this.dragging = false;
+        this.gesture = null;
+        this.drawSelection();
+      },
+      { signal },
+    );
+    container.addEventListener(
+      "dragover",
+      (e) => {
+        if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+      },
+      { signal },
+    );
+    container.addEventListener("drop", (e) => this.onDrop(e), { signal });
+    container.addEventListener("contextmenu", (e) => this.onContextMenu(e), { signal });
     this.input.addEventListener("keydown", (e) => this.onKeyDown(e));
     this.input.addEventListener("input", () => this.onInput());
     this.input.addEventListener("compositionstart", () => this.onCompositionStart());
@@ -490,7 +528,12 @@ export class EditorView {
     this.input.addEventListener("paste", (e) => this.onPaste(e));
     this.input.addEventListener("copy", (e) => this.onCopy(e, false));
     this.input.addEventListener("cut", (e) => this.onCopy(e, true));
-    this.input.addEventListener("focus", () => container.classList.add("opendox-focused"));
+    this.input.addEventListener("focus", (e) => {
+      container.classList.add("opendox-focused");
+      // Coming back from a toolbar button needs no reminder of where the caret is.
+      const from = e.relatedTarget as HTMLElement | null;
+      if (!from?.closest('[role="toolbar"], [role="dialog"]')) this.screenReader?.readLine();
+    });
     this.input.addEventListener("blur", () => container.classList.remove("opendox-focused"));
 
     this.relayout();
@@ -508,6 +551,7 @@ export class EditorView {
   setReadOnly(on: boolean): void {
     this.engine.set_read_only(on);
     this.container.classList.toggle("opendox-readonly", on);
+    this.input.setAttribute("aria-readonly", String(on));
     this.drawSelection();
   }
 
@@ -520,9 +564,44 @@ export class EditorView {
    * Listens for local edits (`"edit"`), changes made elsewhere and applied with
    * {@link applyRemote} (`"remote"`), or caret/selection moves (`"selection"`).
    */
-  on(event: "edit" | "remote" | "selection", listener: () => void): void {
+  on(event: "edit" | "remote" | "selection", listener: () => void): () => void {
     const lists = { edit: this.editListeners, remote: this.remoteListeners, selection: this.selectionListeners };
-    lists[event].push(listener);
+    const list = lists[event];
+    list.push(listener);
+    return () => {
+      const i = list.indexOf(listener);
+      if (i >= 0) list.splice(i, 1);
+    };
+  }
+
+  /**
+   * Removes everything the view added to the page (pages, caret, the hidden copy for screen
+   * readers, its listeners). The engine is the app's to free.
+   */
+  destroy(): void {
+    this.abort.abort();
+    this.screenReader?.destroy();
+    this.renderer.destroy();
+    this.input.remove();
+    for (const el of this.container.querySelectorAll(".opendox-caret, .opendox-selection")) el.remove();
+    this.container.classList.remove("opendox-editor", "opendox-focused", "opendox-readonly", "opendox-image-selected");
+    this.editListeners.length = 0;
+    this.remoteListeners.length = 0;
+    this.selectionListeners.length = 0;
+  }
+
+  /** What the screen-reader layer needs from the view, reading the live selection. */
+  private readerHost(): AccessibilityHost {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const view = this;
+    return {
+      engine: this.engine,
+      container: this.container,
+      get selection() {
+        return view.selection;
+      },
+      goTo: (pos) => view.goTo(pos),
+    };
   }
 
   /**
@@ -862,7 +941,9 @@ export class EditorView {
 
   /**
    * Links the selection to `url`, or changes the link at the caret; with nothing selected
-   * outside a link, inserts the URL as linked text. An empty `url` removes the link.
+   * outside a link, inserts the URL as linked text. An empty `url` removes the link. Throws,
+   * changing nothing, for anything but a web, mail or phone address (check with
+   * {@link linkTarget} first).
    */
   setLink(url: string): void {
     const [start, end] = this.engine.set_link(this.anchor, this.focus, url.trim());
@@ -870,6 +951,15 @@ export class EditorView {
     this.focus = end;
     this.upstream = false;
     this.edited();
+  }
+
+  /**
+   * Where a link goes when followed (`example.com` → `https://example.com`), or `null` if it
+   * mustn't be: only web, mail and phone links are. Links are stored as typed, and another
+   * person's client can store anything, so open them through this.
+   */
+  linkTarget(url: string): string | null {
+    return this.engine.link_target(url) ?? null;
   }
 
   /** Selects the whole link at the caret; returns whether there was one. */
@@ -1090,15 +1180,20 @@ export class EditorView {
     this.goalX = null;
     this.focusEditor();
     this.drawSelection();
+    this.screenReader?.readLine();
   }
 
   /** Undoes this user's last change; other people's edits are never undone. */
   undo(): void {
-    this.history(this.engine.undo(this.anchor, this.focus));
+    const sel = this.engine.undo(this.anchor, this.focus);
+    this.history(sel);
+    this.screenReader?.history(false, sel !== undefined);
   }
 
   redo(): void {
-    this.history(this.engine.redo(this.anchor, this.focus));
+    const sel = this.engine.redo(this.anchor, this.focus);
+    this.history(sel);
+    this.screenReader?.history(true, sel !== undefined);
   }
 
   /**
@@ -1131,6 +1226,7 @@ export class EditorView {
     this.anchor = Math.min(this.anchor, end);
     this.focus = Math.min(this.focus, end);
     this.drawSelection();
+    this.screenReader?.changed();
     this.onUpdate?.({ layoutMs, render });
   }
 
@@ -1179,6 +1275,7 @@ export class EditorView {
       return;
     }
     this.focusEditor();
+    this.pressedAt = this.selection;
     this.setCaret(hit[0], hit[1] === 1, e.shiftKey);
     this.goalX = null;
     // Double-click selects a word, triple-click the paragraph, as in Google Docs. Counted
@@ -1190,10 +1287,13 @@ export class EditorView {
     this.lastClick = { x: e.clientX, y: e.clientY, time: now, count: clicks };
     if (clicks >= 2 && !e.shiftKey) {
       const [a, b] = clicks === 2 ? this.engine.word_range(hit[0]) : this.engine.paragraph_range(hit[0]);
+      const was = this.pressedAt ?? this.selection;
       this.anchor = a;
       this.focus = b;
       this.upstream = false;
       this.drawSelection();
+      this.screenReader?.moved("line", was);
+      this.pressedAt = null;
       return;
     }
     this.dragging = true;
@@ -1202,7 +1302,7 @@ export class EditorView {
 
   /** Opens a link in a new tab; only web and mail links, never `javascript:` and the like. */
   private onOpenLink(url: string): void {
-    const safe = /^(https?:|mailto:)/i.test(url) ? url : /^[\w.-]+\.[a-z]{2,}/i.test(url) ? `https://${url}` : null;
+    const safe = this.linkTarget(url);
     if (safe) window.open(safe, "_blank", "noopener,noreferrer");
   }
 
@@ -1261,6 +1361,8 @@ export class EditorView {
   }
 
   private onPointerUp(e: PointerEvent): void {
+    if (this.dragging && this.pressedAt) this.screenReader?.moved("line", this.pressedAt);
+    this.pressedAt = null;
     this.dragging = false;
     const g = this.gesture;
     if (!g) return;
@@ -1460,6 +1562,7 @@ export class EditorView {
     this.lastClick.count = 0;
     if (this.composing || e.isComposing) return;
     if (this.readOnly && editingKey(e)) {
+      this.screenReader?.say(this.screenReader.phrase("viewOnly"));
       e.preventDefault();
       return;
     }
@@ -1481,7 +1584,7 @@ export class EditorView {
     }
     // Ctrl+Alt+F: footnote, as in Google Docs.
     if (mod && e.altKey && !e.shiftKey && e.code === "KeyF" && !this.readOnly) {
-      this.insertFootnote();
+      if (this.insertFootnote()) this.screenReader?.arrived();
       e.preventDefault();
       return;
     }
@@ -1489,12 +1592,14 @@ export class EditorView {
     if (mod && e.altKey && !e.shiftKey && /^Digit[0-6]$/.test(e.code)) {
       const n = Number(e.code.slice(5));
       this.setParagraphStyle(n === 0 ? "normal" : PARAGRAPH_STYLES[2 + n]);
+      this.sayParagraph();
       e.preventDefault();
       return;
     }
     // Alt+Shift+5: strikethrough, as in Google Docs (by physical key: Shift changes the digit).
     if (e.altKey && e.shiftKey && !mod && e.code === "Digit5") {
       this.toggleStrikethrough();
+      this.screenReader?.toggled("strikethrough", this.formatState().strikethrough);
       e.preventDefault();
       return;
     }
@@ -1517,28 +1622,49 @@ export class EditorView {
       case "End":
         this.moveToLineEdge(true, mod, extend);
         break;
-      case "Backspace":
-        if (wordKey(e) && this.anchor === this.focus) this.deleteWord(false);
-        else if (!this.removePageBreak() && !this.leaveList(false)) this.deleteBackward();
+      case "Backspace": {
+        const word = wordKey(e) && this.anchor === this.focus;
+        const gone = this.goingToDelete(false, word);
+        if (word) this.deleteWord(false);
+        else if (this.removePageBreak()) {
+          this.screenReader?.deleted(this.screenReader.phrase("pageBreak"));
+          break;
+        } else if (this.leaveList(false)) {
+          this.sayParagraph();
+          break;
+        } else this.deleteBackward();
+        this.screenReader?.deleted(gone);
         break;
-      case "Delete":
-        if (wordKey(e) && this.anchor === this.focus) this.deleteWord(true);
+      }
+      case "Delete": {
+        const word = wordKey(e) && this.anchor === this.focus;
+        const gone = this.goingToDelete(true, word);
+        if (word) this.deleteWord(true);
         else this.deleteForward();
+        this.screenReader?.deleted(gone);
         break;
+      }
       case "Enter":
         if (mod) {
           this.insertPageBreak();
+          this.screenReader?.say(this.screenReader.phrase("pageBreak"));
           break;
         }
-        if (!e.shiftKey && this.leaveList(true)) break;
+        if (!e.shiftKey && this.leaveList(true)) {
+          this.sayParagraph();
+          break;
+        }
         this.insertText("\n");
+        this.screenReader?.arrived();
         break;
       case "Tab":
         if (mod) return;
         if (this.tableInfo()) {
           this.tabToCell(!e.shiftKey);
+          this.screenReader?.readLine();
         } else if (this.formatState().list !== "none") {
           this.indent(!e.shiftKey);
+          this.sayParagraph();
         } else {
           // Elsewhere Tab keeps its default job of moving focus out of the editor.
           return;
@@ -1549,11 +1675,13 @@ export class EditorView {
         if (!mod) return;
         // Everything in the caret's region: the body, all of the header or footer, or one
         // footnote.
+        const was = this.selection;
         const [first, last] = this.engine.region_bounds(this.focus);
         this.anchor = first;
         this.focus = last;
         this.upstream = false;
         this.drawSelection();
+        this.screenReader?.moved("line", was);
         break;
       }
       default:
@@ -1599,12 +1727,17 @@ export class EditorView {
     const aligns: Record<string, Alignment> = { l: "left", e: "center", r: "right", j: "justify" };
     // By physical key: with Shift, the digit keys type other characters on most layouts.
     const lists: Record<string, Exclude<ListType, "none">> = { Digit7: "number", Digit8: "bullet", Digit9: "check" };
+    const sr = this.screenReader;
+    const alignWords = { left: "alignLeft", center: "alignCenter", right: "alignRight", justify: "alignJustify" } as const;
     if (shift && key in aligns) {
       this.setAlign(aligns[key]);
+      sr?.paragraphChanged(sr.phrase(alignWords[aligns[key]]));
     } else if (shift && code in lists) {
       this.toggleList(lists[code]);
+      this.sayParagraph();
     } else if (!shift && (key === "]" || key === "[")) {
       this.indent(key === "]");
+      this.sayParagraph();
     } else if (key === "z") {
       if (shift) this.redo();
       else this.undo();
@@ -1612,14 +1745,19 @@ export class EditorView {
       this.redo();
     } else if (key === "b" && !shift) {
       this.toggleBold();
+      sr?.toggled("bold", this.formatState().bold);
     } else if (key === "i" && !shift) {
       this.toggleItalic();
+      sr?.toggled("italic", this.formatState().italic);
     } else if (key === "u" && !shift) {
       this.toggleUnderline();
+      sr?.toggled("underline", this.formatState().underline);
     } else if (code === "Period" && !shift) {
       this.toggleScript("super");
+      sr?.toggled("superscript", this.formatState().script === "super");
     } else if (code === "Comma" && !shift) {
       this.toggleScript("sub");
+      sr?.toggled("subscript", this.formatState().script === "sub");
     } else if (key === "k" && !shift && this.onLinkRequest) {
       this.onLinkRequest();
     } else {
@@ -1631,10 +1769,12 @@ export class EditorView {
   /** Left/Right by a character, or by a word with Ctrl (Alt on macOS). */
   private moveHorizontal(forward: boolean, extend: boolean, word = false): void {
     this.goalX = null;
+    const was = this.selection;
     if (!extend && !word && this.anchor !== this.focus) {
       const [lo, hi] = this.range();
       this.collapseTo(forward ? hi : lo, false);
       this.drawSelection();
+      this.screenReader?.moved("char", was);
       return;
     }
     const e = this.engine;
@@ -1644,11 +1784,13 @@ export class EditorView {
         ? e.move_right(this.focus)
         : e.move_left(this.focus);
     this.setCaret(to, false, extend);
+    this.screenReader?.moved(word ? "word" : "char", was);
   }
 
   private moveVertical(down: boolean, extend: boolean): void {
     const rect = this.engine.caret_rect(this.focus, this.upstream);
     if (!rect) return;
+    const was = this.selection;
     const goal = this.goalX ?? rect[1];
     const to = this.engine.move_vertical(this.focus, this.upstream, goal, down);
     if (to) {
@@ -1658,19 +1800,40 @@ export class EditorView {
       this.setCaret(down ? last : first, false, extend);
     }
     this.goalX = goal;
+    this.screenReader?.moved("line", was);
   }
 
   private moveToLineEdge(end: boolean, wholeDocument: boolean, extend: boolean): void {
     this.goalX = null;
+    const was = this.selection;
     if (wholeDocument) {
       const [first, last] = this.engine.region_bounds(this.focus);
       this.setCaret(end ? last : first, false, extend);
+      this.screenReader?.moved("line", was);
       return;
     }
     const to = end
       ? this.engine.line_end(this.focus, this.upstream)
       : this.engine.line_start(this.focus, this.upstream);
     if (to) this.setCaret(to[0], to[1] === 1, extend);
+    this.screenReader?.moved("char", was);
+  }
+
+  /** What Backspace or Delete is about to remove, in words, for the screen reader. */
+  private goingToDelete(forward: boolean, word: boolean): string {
+    const sr = this.screenReader;
+    if (!sr) return "";
+    const e = this.engine;
+    const [lo, hi] = this.range();
+    if (lo !== hi) return sr.describe(lo, hi);
+    const to = word ? e.move_word(this.focus, forward) : forward ? e.move_right(this.focus) : e.move_left(this.focus);
+    return sr.describe(Math.min(to, this.focus), Math.max(to, this.focus));
+  }
+
+  /** Says the caret paragraph's style and list, after a command changed them. */
+  private sayParagraph(): void {
+    const sr = this.screenReader;
+    sr?.paragraphChanged(sr.paragraphDescription());
   }
 
   /** Tab / Shift+Tab between cells; Tab in the last cell adds a row, as in Google Docs. */
@@ -1927,7 +2090,7 @@ export class EditorView {
     rot.dataset.handle = "rotate";
     rot.style.left = "50%";
     rot.style.top = "-20px";
-    rot.title = "Rotate (Shift: 15° steps)";
+    rot.title = this.screenReader?.phrase("rotate") ?? "Rotate (Shift: 15° steps)";
     frame.append(stem, rot);
     this.renderer.overlay(f.page)?.append(frame);
   }

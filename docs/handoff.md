@@ -1,14 +1,16 @@
 # Handoff — what's next (2026-12-15)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D28) before changing anything. This file is the short version: where things stand, what to
+(D1–D31) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M23 are done. At the last stop everything was green: `cargo test --workspace`
-(305 tests), clippy, fmt, and every browser suite (e2e, images, lists, formats, pages, editing,
-comments, footnotes, collab).
+Milestones M0–M24 are done: the v1 list (D26) is built. At the last stop everything was green
+locally: `cargo test --workspace` (351 tests), clippy, fmt, every browser suite (400 checks)
+and `check:package`.
+`.github/workflows/ci.yml` runs the same on GitHub, plus the storage tests on real PostgreSQL
+and MySQL.
 
 | Area | State |
 |---|---|
@@ -73,8 +75,17 @@ Opening Word files (M23, D28) is built: `EditorView.importDocx(bytes)`, the demo
 `npm run e2e:import`. `tests/files/word.docx` in the crate was saved by Word with personal
 details removed; check `docProps` and comment authors before adding others.
 
-Not built: suggestions (tracked changes), bidi caret movement, colour emoji, an accessible
-(screen-reader) mirror of the canvas.
+Screen readers (M24, D30): `ScreenReader` in `packages/editor` keeps a hidden HTML copy of the
+document and speaks moves and changes; on by default in `EditorView`, strings in
+`ACCESSIBILITY_STRINGS` (the demo has Macedonian). `npm run e2e:a11y`.
+
+Links (D31) pass `link_target` everywhere: http(s), mailto, tel only.
+
+The npm package (M24, D31) ships the wasm engine and fonts; `createEditor` from
+`@opendox/editor/engine` is the one-call setup (`demo/minimal.html` uses it). Version 0.1.0,
+not published. `npm run check:package` installs the packed tarball and runs it.
+
+Not built: suggestions (tracked changes), bidi caret movement, colour emoji.
 
 ## How to run and verify
 
@@ -85,7 +96,10 @@ npm run build && npm run serve        # demo at http://127.0.0.1:5174/demo/
 npm run e2e                           # needs serve
 npm run sync-server                   # separate terminal; rebuild it after model changes
 npm run e2e:collab                    # needs serve + sync-server
+npm run check:package                 # packs and installs @opendox/editor, runs it in Chrome
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of this on Linux; watch it with `gh run watch`.
 
 Checking exports by hand (not in CI):
 - PDF text: `pdftotext -enc UTF-8 file.pdf -` (poppler ships with Git for Windows).
@@ -97,19 +111,15 @@ Checking exports by hand (not in CI):
 
 ## Next, in priority order
 
-The owner's goal is a v1 (D26): an embeddable library plus a self-hosted server. In order:
-a screen-reader mirror of the canvas; settle what else moves from `demo/` into
-`packages/editor` (comment cards, outline, link bubble, image panel); publishable packages
-(versions are 0.0.0, crates `publish = false`, the npm package doesn't ship the wasm); README
-and API docs; CI running cargo, the browser suites and the PostgreSQL/MySQL storage tests;
-then publishing, which the owner triggers. Also wanted: a security pass on paste and links.
-The export follow-ups below still stand.
+The v1 list (D26) is built. Publishing is the owner's to trigger: `npm publish` from
+`packages/editor` (needs the `@opendox` scope on npm) and a `server-v0.1.0` tag for the server
+binaries. Crates stay `publish = false`. Before announcing: try the package in a Vite and a
+webpack app, and the mirror with NVDA (see Known debt). The export follow-ups below still stand.
 
 ### 1. Export follow-ups (owner flagged export as important)
 - Embed fonts in the .docx so Word shows Noto everywhere: obfuscated `.odttf` parts +
   `w:embedRegular/Bold/Italic/BoldItalic` in `fontTable.xml`. Costs ~0.6 MB per font face;
   embed only faces actually used.
-- Line spacing follows Word (D25): extra space under the text, measured against Word.
 - Bundle size (5.5 MB raw, ~2.0 MB gzip): load export as a separate wasm module on first
   Download click; try `opt-level = "z"` + LTO for release wasm.
 - Hyperlinks/bookmarks/tagged PDF come with links and headings.
@@ -156,10 +166,11 @@ restack (~7 ms at 115 pages).
   when buttons are added before them: check at 1000 px.
 - After `git stash` experiments, rebuild (`npm run build`): `pkg/` keeps whatever was built
   last, and a demo calling a newer wasm API fails at startup with `window.opendox` undefined.
+- **Git Bash's `tar` reads `C:` in a path as a host name** ("Cannot connect to C:"): run it
+  with relative paths from the right folder.
 - `.cargo/config.toml` is local and untracked (target dir outside OneDrive, LLVM for wasm).
   CRLF warnings on commit are harmless.
 
 ## Open questions for the owner
-1. Line-spacing convention (see 1 above).
-2. Is ~0.6 MB per embedded font acceptable in .docx files?
-3. Confirm the order: export follow-ups → performance.
+1. Is ~0.6 MB per embedded font acceptable in .docx files?
+2. Confirm the order after publishing: export follow-ups → performance.

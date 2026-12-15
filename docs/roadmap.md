@@ -337,7 +337,25 @@ nested files fail without panicking. `npm run e2e:import` opens files through th
   `EditorView.importDocx` (throws `DocxError`, returns the list of changes).
 - The demo's Open button, with the list of what changed in both languages.
 
+## M24 — Screen readers, safe links, the npm package, CI ✅
+`npm run e2e:a11y` checks the hidden copy's HTML and Chrome's accessibility tree (headings,
+lists with their numbers, checkboxes, tables, links, images, notes, header and footer), what is
+spoken for moving, selecting, deleting, undoing, formatting and view-only, that a click in the
+copy moves the caret, that only changed blocks are rebuilt, the cost on 210 pages, `destroy()`
+and Macedonian strings. `npm run e2e:formats` checks that a `javascript:` link is refused; the
+wasm and model tests check the link rule and the exports. `npm run check:package` packs
+`@opendox/editor`, installs the tarball in an empty folder and runs it in Chrome.
+`.github/workflows/ci.yml` runs all of it on every push, plus the storage tests on PostgreSQL 17
+and MySQL 8.4.
+- D30: `ScreenReader`. D31: `link_target`, the engine entry (`createEditor`).
+- Docs: `README.md`, `packages/editor/README.md` (the npm page), `docs/api.md`.
+
 ## Known debt
+- Screen readers: checked through Chrome's accessibility tree only, never with NVDA, JAWS or
+  VoiceOver themselves. The textarea's value isn't mirrored, so braille displays show nothing
+  while typing. Ctrl+F finds text in the hidden copy at the top of the page.
+- npm package: only checked as plain ES modules; Vite and webpack builds untested. The fonts
+  make it 7 MB packed (14 MB unpacked).
 - Server load (`cargo run --release -p opendox-server --example load`, one core of a Ryzen 5
   3600X, SQLite on an SSD, 20-page documents, 3 people in each, one typing 5 keys a second):
   50 documents use 12% of the core and 36 MB, edits arrive in 1–2 ms; at 100 documents the slow

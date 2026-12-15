@@ -19,6 +19,9 @@ use opendox_model::{
 use opendox_sync::{Presence, SyncClient};
 use wasm_bindgen::prelude::*;
 
+mod structure;
+use structure::Structure;
+
 /// Floats per glyph in [`Editor::page_glyphs`].
 pub const GLYPH_STRIDE: usize = 7;
 
@@ -307,13 +310,18 @@ impl Editor {
 
     /// Links the selection to `url` (empty removes the link). With nothing selected: inside
     /// a link, changes or removes that whole link; elsewhere inserts `url` as linked text.
-    /// Returns the linked range as `[start, end]`, to select.
+    /// Returns the linked range as `[start, end]`, to select. Fails, changing nothing, for
+    /// anything but a web, mail or phone address (see `opendox_model::link_target`).
     pub fn set_link(
         &mut self,
         anchor: usize,
         focus: usize,
         url: &str,
     ) -> Result<Vec<u32>, JsError> {
+        let url = url.trim();
+        if !url.is_empty() && opendox_model::link_target(url).is_none() {
+            return Err(JsError::new("not-a-link: only web, mail and phone links"));
+        }
         let link = (!url.is_empty()).then(|| url.to_owned());
         let (mut lo, mut hi) = (anchor.min(focus), anchor.max(focus));
         if lo == hi {
@@ -337,6 +345,12 @@ impl Editor {
         self.doc
             .format_at(&self.outline, lo, hi, &FormatChange::Link(link))?;
         Ok(vec![lo as u32, hi as u32])
+    }
+
+    /// Where a link goes if followed, or `undefined` for one that mustn't be (see
+    /// `opendox_model::link_target`): open links through this, never as stored.
+    pub fn link_target(&self, url: &str) -> Option<String> {
+        opendox_model::link_target(url)
     }
 
     /// The URL of the link at the caret (the character after it, or before it at a link's
@@ -1554,6 +1568,26 @@ impl Editor {
         pages
     }
 
+    /// The document's structure as of the last layout, for a copy that screen readers can read:
+    /// one line per block, `positions<tab>JSON`. Header, body, footnotes, footer, in that
+    /// order. The format is described at `Structure::lines`.
+    pub fn structure(&self) -> String {
+        self.structured().lines()
+    }
+
+    /// What a screen reader should hear for the range: a JSON array of strings and, for what
+    /// isn't text, objects (`{t, u}` a link, `{alt}` an image, `{note}`, `{field}`).
+    pub fn speech_parts(&self, start: usize, end: usize) -> String {
+        serde_json::Value::from(self.structured().parts(start, end)).to_string()
+    }
+
+    /// The marker drawn before the list item holding `pos` ("1.", "●"…), if it is one.
+    pub fn list_marker(&self, pos: usize) -> Option<String> {
+        let (i, _) = self.outline.slot_at(self.outline.snap(pos))?;
+        self.formats.get(i)?.paragraph.list?;
+        list_markers(&self.formats).into_iter().nth(i)?
+    }
+
     /// The characters that no registered font could draw in the last layout (each once, in
     /// order of appearance): they show as the missing-glyph box. An app can load a font that
     /// covers them (emoji, CJK…) and lay out again.
@@ -1874,7 +1908,8 @@ impl Editor {
             })
             .collect();
         // Links by paragraph and byte range, from the formats of the layout just done.
-        let mut links: Vec<PdfLink> = Vec::new();
+        // Only links that are safe to follow, written as followed (a bare domain over https).
+        let mut targets: Vec<(usize, std::ops::Range<usize>, String)> = Vec::new();
         for (i, (slot, f)) in self.outline.slots.iter().zip(&self.formats).enumerate() {
             let byte = |c: usize| {
                 slot.text
@@ -1883,15 +1918,24 @@ impl Editor {
                     .map_or(slot.text.len(), |(b, _)| b)
             };
             for r in &f.runs {
-                if let Some(url) = &r.format.link {
-                    links.push(PdfLink {
-                        paragraph: i,
-                        bytes: byte(r.range.start)..byte(r.range.end),
-                        url,
-                    });
+                if let Some(url) = r
+                    .format
+                    .link
+                    .as_deref()
+                    .and_then(opendox_model::link_target)
+                {
+                    targets.push((i, byte(r.range.start)..byte(r.range.end), url));
                 }
             }
         }
+        let links: Vec<PdfLink> = targets
+            .iter()
+            .map(|(paragraph, bytes, url)| PdfLink {
+                paragraph: *paragraph,
+                bytes: bytes.clone(),
+                url,
+            })
+            .collect();
         let headings: Vec<PdfHeading> = self
             .outline
             .slots
@@ -1928,6 +1972,14 @@ impl Editor {
 }
 
 impl Editor {
+    fn structured(&self) -> Structure<'_> {
+        Structure {
+            doc: &self.doc,
+            outline: &self.outline,
+            formats: &self.formats,
+        }
+    }
+
     /// Before a comment change: refused when read-only; its own undo step.
     fn comment_edit(&mut self) -> Result<(), JsError> {
         self.begin(0, 0, false)?;
@@ -3024,5 +3076,112 @@ mod tests {
         e.undo(at, at).unwrap();
         e.layout();
         assert_eq!(e.footnote_count(), 1);
+    }
+
+    #[test]
+    fn structure_describes_blocks_for_screen_readers() {
+        let mut e = editor_with("Title\nSee site now\none\ntwo\nlast");
+        e.set_paragraph_style(0, 0, 3).unwrap();
+        e.set_link(10, 14, "https://example.com").unwrap();
+        e.set_list(20, 24, 2).unwrap();
+        e.layout();
+        let (a, b) = (19, 23);
+        assert_eq!(e.slice(a, b + 3), "one\ntwo");
+        assert_eq!(e.list_marker(b + 1).as_deref(), Some("2."));
+        assert_eq!(e.list_marker(0), None);
+        let lines: Vec<String> = e.structure().lines().map(str::to_owned).collect();
+        assert_eq!(
+            lines,
+            [
+                r#"0	{"r":["Title"],"s":3}"#.replace("\\t", "\t"),
+                r#"6	{"r":["See ",{"t":"site","u":"https://example.com"}," now"],"s":0}"#
+                    .replace("\\t", "\t"),
+                r#"19,23	{"list":[{"c":false,"k":2,"l":0,"m":"1.","r":["one"]},{"c":false,"k":2,"l":0,"m":"2.","r":["two"]}]}"#
+                    .replace("\\t", "\t"),
+                r#"27	{"r":["last"],"s":0}"#.replace("\\t", "\t"),
+            ]
+        );
+    }
+
+    #[test]
+    fn structure_covers_tables_notes_and_margins() {
+        let mut e = editor_with("ab");
+        e.insert_footnote(1).unwrap();
+        e.layout();
+        let note = e.footnote_near(2).unwrap();
+        e.insert(note, "why").unwrap();
+        e.layout();
+        assert_eq!(e.speech_parts(0, 3), r#"["a",{"note":1},"b"]"#);
+        let cell = e.insert_table(3, 1, 2).unwrap();
+        e.layout();
+        e.insert(cell, "x").unwrap();
+        e.set_header(true).unwrap();
+        e.layout();
+        let h = e.region_start(1).unwrap();
+        e.insert(h, "Page ").unwrap();
+        e.layout();
+        e.insert_field(h + 5, 0).unwrap();
+        e.layout();
+        let blocks: Vec<String> = e
+            .structure()
+            .lines()
+            .map(|l| l.split_once('\t').unwrap().1.to_owned())
+            .collect();
+        assert_eq!(
+            blocks,
+            [
+                r#"{"blocks":[{"r":["Page ",{"field":"page"}],"s":0}],"n":0,"region":"header"}"#,
+                r#"{"r":["a",{"note":1},"b"],"s":0}"#,
+                r#"{"rows":[[[{"r":["x"],"s":0}],[{"r":[],"s":0}]]]}"#,
+                r#"{"r":[],"s":0}"#,
+                r#"{"blocks":[{"r":["why"],"s":0}],"n":1,"region":"footnote"}"#,
+            ]
+        );
+        // Every paragraph's position leads back to it.
+        for line in e.structure().lines() {
+            for p in line.split_once('\t').unwrap().0.split(',') {
+                let p: usize = p.parse().unwrap();
+                assert_eq!(e.paragraph_range(p)[0] as usize, p);
+            }
+        }
+    }
+
+    #[test]
+    fn only_safe_links_are_set_or_exported() {
+        let mut e = editor_with("one two");
+        // (Refusing `javascript:` is checked in the browser: JsError needs wasm.)
+        e.set_link(0, 3, "example.com").unwrap();
+        e.layout();
+        assert_eq!(e.link_at(1).as_deref(), Some("example.com"));
+        // A collaborator's client could store anything: exports leave such links out.
+        let o = e.doc.outline();
+        e.doc
+            .format_at(
+                &o,
+                4,
+                7,
+                &FormatChange::Link(Some("javascript:alert(1)".into())),
+            )
+            .unwrap();
+        e.layout();
+        let docx = e.docx_bytes("t").unwrap();
+        // Every deflated part of the ZIP, as text.
+        let mut rels = String::new();
+        let mut at = 0;
+        while docx.get(at..at + 4) == Some(b"PK\x03\x04") {
+            let n = |o: usize| u32::from_le_bytes(docx[at + o..at + o + 4].try_into().unwrap());
+            let h = |o: usize| u16::from_le_bytes([docx[at + o], docx[at + o + 1]]) as usize;
+            let start = at + 30 + h(26) + h(28);
+            let data = &docx[start..start + n(18) as usize];
+            rels +=
+                &String::from_utf8_lossy(&miniz_oxide::inflate::decompress_to_vec(data).unwrap());
+            at = start + data.len();
+        }
+        assert!(rels.contains("https://example.com"));
+        assert!(!rels.contains("javascript"));
+        let pdf = e.pdf_bytes("t").unwrap();
+        let pdf = String::from_utf8_lossy(&pdf);
+        assert!(pdf.contains("https://example.com"));
+        assert!(!pdf.contains("javascript"));
     }
 }

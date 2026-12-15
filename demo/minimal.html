@@ -6,7 +6,8 @@
     <title>opendox: the smallest embedding</title>
     <!--
       Everything an app needs for an editor with the package's own toolbar and default look:
-      the engine, fonts, an EditorView and a Toolbar. The full demo (index.html) adds the rest
+      `createEditor` loads the engine and fonts that ship with the package and makes an
+      EditorView and a Toolbar. The full demo (index.html) adds the rest
       of an app around them: comments, outline, image panel, export, collaboration.
     -->
     <style>
@@ -19,28 +20,13 @@
     <div id="toolbar"></div>
     <main id="pages" aria-label="Document"></main>
     <script type="module">
-      import init, { Editor } from "../crates/opendox-wasm/pkg/opendox_wasm.js";
-      import { EditorView, Toolbar } from "../packages/editor/dist/index.js";
+      // From npm this is `import { createEditor } from "@opendox/editor/engine"`.
+      import { createEditor } from "../packages/editor/dist/engine.js";
 
-      const FONTS = [
-        "NotoSans-Regular.ttf", "NotoSans-Bold.ttf", "NotoSans-Italic.ttf", "NotoSans-BoldItalic.ttf",
-        "NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSerif-BoldItalic.ttf",
-        "NotoSansSymbols2-Regular.ttf",
-      ];
-
-      await init();
-      const editor = new Editor();
-      for (const name of FONTS) {
-        const bytes = new Uint8Array(await (await fetch(`../fonts/noto/${name}`)).arrayBuffer());
-        editor.register_font(bytes);
-      }
-      editor.set_default_font("Noto Sans", 11);
-      editor.set_symbol_font("Noto Sans Symbols 2");
-
-      const view = new EditorView(editor, document.getElementById("pages"));
-      const toolbar = new Toolbar(view, document.getElementById("toolbar"));
-      view.insertText("Type here.");
-      editor.clear_history();
+      const { editor, view, toolbar } = await createEditor(document.getElementById("pages"), {
+        toolbar: document.getElementById("toolbar"),
+        text: "Type here.",
+      });
       view.focusEditor();
       window.opendox = { editor, view, toolbar };
       document.body.dataset.ready = "true";

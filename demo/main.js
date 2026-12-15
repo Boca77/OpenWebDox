@@ -1,7 +1,7 @@
 import init, { Editor } from "../crates/opendox-wasm/pkg/opendox_wasm.js";
 import { Collaboration, DocxError, EditorView, LocalCopy, TOOLBAR_STRINGS, Toolbar } from "../packages/editor/dist/index.js";
 import { setUpImages } from "./images.js";
-import { applyI18n, formatDateTime, t } from "./i18n.js";
+import { ACCESSIBILITY_MK, applyI18n, formatDateTime, lang, t } from "./i18n.js";
 import { enhanceSelect, icon, menuKeys, modal, toast } from "./ui.js";
 
 // Collaboration: open /demo/?doc=<id> in several tabs (needs `npm run sync-server`).
@@ -161,7 +161,7 @@ async function main() {
   // Building the sample isn't something to undo.
   editor.clear_history();
 
-  const view = new EditorView(editor, $("pages"));
+  const view = new EditorView(editor, $("pages"), lang === "mk" ? { accessibility: ACCESSIBILITY_MK } : {});
   view.onUpdate = ({ layoutMs, render }) => {
     $("s-pages").textContent = String(render.pages);
     $("s-layout").textContent = `${layoutMs.toFixed(1)} ms`;
@@ -798,7 +798,10 @@ function setUpLinkBubble(view, editor, toolbar) {
     if (!show) return;
     const a = $("bubble-url");
     a.textContent = s.link;
-    a.href = /^(https?:|mailto:)/i.test(s.link) ? s.link : `https://${s.link}`;
+    // Only where it's safe to go; anything else (a script) shows but goes nowhere.
+    const target = view.linkTarget(s.link);
+    if (target) a.href = target;
+    else a.removeAttribute("href");
     // Under the caret's line.
     const r = editor.caret_rect(focus, false);
     const page = r && view.renderer.pages[r[0]];

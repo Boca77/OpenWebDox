@@ -9,3 +9,8 @@ pkg/
 fonts/noto/NotoSansSC-Regular.otf
 fonts/noto/NotoSansJP-Regular.otf
 fonts/noto/NotoSansKR-Regular.otf
+# Copied into the editor package by scripts/copy-engine.mjs.
+packages/editor/wasm/
+packages/editor/fonts/
+packages/editor/LICENSE
+*.tgz
