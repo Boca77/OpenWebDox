@@ -4,6 +4,8 @@
 // draws it, and the screen-reader copy holds it. Also lists what the tarball holds.
 //
 // Needs `npm run build` first. Usage: node scripts/check-package.mjs
+// `--from-npm[=VERSION]` checks the published package instead (default: latest), as
+// downloaded from the registry.
 // Set CHROME to the browser binary if it isn't at the default Windows path.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -13,9 +15,16 @@ import { extname, join, normalize } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "opendox-package-"));
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const published = process.argv.find((a) => a.startsWith("--from-npm"));
+const spec = published ? `@opendox/editor@${published.split("=")[1] || "latest"}` : null;
 const packed = JSON.parse(
-  execFileSync(npm, ["pack", "--json", "--pack-destination", dir], { cwd: "packages/editor", encoding: "utf8", shell: process.platform === "win32" }),
+  execFileSync(npm, ["pack", ...(spec ? [spec] : []), "--json", "--pack-destination", dir], {
+    cwd: "packages/editor",
+    encoding: "utf8",
+    shell: process.platform === "win32",
+  }),
 )[0];
+if (spec) console.log(`      from the registry: ${packed.id}`);
 let failures = 0;
 const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  -> " + detail}`);

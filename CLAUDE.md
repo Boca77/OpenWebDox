@@ -88,6 +88,7 @@ npm run e2e:collab     # two-tab collaboration checks (needs serve + sync-server
 npm run e2e:a11y       # screen-reader copy, speech, accessibility tree (needs serve)
 npm run e2e:fonts      # Add font: drop/pick, refusals, menu, extraFonts, the demo's font library (needs serve)
 npm run check:package  # pack @opendox/editor, install it in an empty folder, run it in Chrome
+                       # (-- --from-npm[=VERSION]: the published package instead)
 npm run setup-db -- --database-url URL   # create the opendox_* tables (PostgreSQL/MySQL)
 ```
 

@@ -86,8 +86,11 @@ library through `extraFonts`, `view.addFont` and the toolbar's Add font button (
 The demo's library lives in IndexedDB and reaches other tabs. `npm run e2e:fonts`.
 
 The npm package (M24, D31) ships the wasm engine and fonts; `createEditor` from
-`@opendox/editor/engine` is the one-call setup (`demo/minimal.html` uses it). Version 0.1.0,
-not published. `npm run check:package` installs the packed tarball and runs it.
+`@opendox/editor/engine` is the one-call setup (`demo/minimal.html` uses it). **0.1.0 is
+published on npm** (2026-12-16, owner `bocaa77`, organisation `opendox`): versions are
+permanent, so every change ships as a new version (`npm version patch|minor`, then the owner
+runs `npm publish`, which needs their two-factor code). `npm run check:package` installs the
+packed tarball and runs it; `-- --from-npm[=VERSION]` checks the published one instead.
 
 Not built: suggestions (tracked changes), bidi caret movement, colour emoji.
 
@@ -115,10 +118,10 @@ Checking exports by hand (not in CI):
 
 ## Next, in priority order
 
-The v1 list (D26) is built. Publishing is the owner's to trigger: `npm publish` from
-`packages/editor` (needs the `@opendox` scope on npm) and a `server-v0.1.0` tag for the server
-binaries. Crates stay `publish = false`. Before announcing: try the package in a Vite and a
-webpack app, and the mirror with NVDA (see Known debt). The export follow-ups below still stand.
+The v1 list (D26) is built and `@opendox/editor` 0.1.0 is on npm. Still the owner's to
+trigger: a `server-v0.1.0` tag for the server binaries. Crates stay `publish = false`. Before
+announcing: try the package in a Vite and a webpack app, and the mirror with NVDA (see Known
+debt). The export follow-ups below still stand.
 
 ### 1. Export follow-ups (owner flagged export as important)
 - Embed fonts in the .docx so Word shows Noto everywhere: obfuscated `.odttf` parts +
