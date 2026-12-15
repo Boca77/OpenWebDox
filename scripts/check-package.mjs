@@ -65,7 +65,8 @@ const CHROME = process.env.CHROME ?? "C:/Program Files/Google/Chrome/Application
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=9352", "--window-size=900,900", `--user-data-dir=${join(dir, "profile")}`, "about:blank"]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let targets;
-for (let i = 0; i < 50 && !targets; i++) {
+// Up to 30 s: a cold start on a CI machine takes more than 10.
+for (let i = 0; i < 150 && !targets?.some((t) => t.type === "page"); i++) {
   await sleep(200);
   targets = await fetch("http://127.0.0.1:9352/json").then((r) => r.json()).catch(() => null);
 }

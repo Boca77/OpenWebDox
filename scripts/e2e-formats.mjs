@@ -18,7 +18,8 @@ const chrome = spawn(CHROME, [
 ]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let targets;
-for (let i = 0; i < 50 && !targets; i++) {
+// Up to 30 s: a cold start on a CI machine takes more than 10.
+for (let i = 0; i < 150 && !targets?.some((t) => t.type === "page"); i++) {
   await sleep(200);
   targets = await fetch("http://127.0.0.1:9340/json").then((r) => r.json()).catch(() => null);
 }

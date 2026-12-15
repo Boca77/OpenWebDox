@@ -26,6 +26,9 @@ pub const MYSQL_SCHEMA: &str = include_str!("../sql/mysql.sql");
 /// Connections kept open per store. Each open document's edits go through one at a time.
 const MAX_CONNECTIONS: u32 = 8;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// PostgreSQL advisory lock key setups take turns on ("opendox" in ASCII).
+#[cfg(feature = "postgres")]
+const SETUP_LOCK: i64 = 0x006f_7065_6e64_6f78;
 
 /// Which database a URL names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,25 +147,58 @@ pub fn setup_database(url: &str) -> Result<u32, StorageError> {
         #[cfg(feature = "postgres")]
         Dialect::Postgres => driver.run(async {
             let pool = pg::pool(&url, 1).await?;
+            // Two setups at once (replicas starting together) would both create the tables'
+            // row types and one would fail, as `IF NOT EXISTS` isn't safe against a race. So
+            // they take turns: one transaction, behind a lock held until it commits.
+            let mut tx = pool.begin().await.map_err(backend)?;
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(SETUP_LOCK)
+                .execute(&mut *tx)
+                .await
+                .map_err(backend)?;
             for s in statements(POSTGRES_SCHEMA) {
                 // The statements come from the schema scripts compiled into this binary.
                 sqlx::query(sqlx::AssertSqlSafe(s))
-                    .execute(&pool)
+                    .execute(&mut *tx)
                     .await
                     .map_err(backend)?;
             }
+            tx.commit().await.map_err(backend)?;
             pg::schema_version(&pool).await
         })?,
         #[cfg(feature = "mysql")]
         Dialect::MySql => driver.run(async {
             let pool = my::pool(&url, 1).await?;
+            // As above, setups take turns; MySQL commits each CREATE on its own, so a named
+            // lock on this connection does what PostgreSQL's transaction does.
+            let mut conn = pool.acquire().await.map_err(backend)?;
+            let got: Option<i64> = sqlx::query_scalar("SELECT GET_LOCK('opendox_setup', 60)")
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(backend)?;
+            if got != Some(1) {
+                return Err(StorageError::Backend(
+                    "another setup-db held the setup lock for a minute".into(),
+                ));
+            }
+            let mut result = Ok(());
             for s in statements(MYSQL_SCHEMA) {
                 // The statements come from the schema scripts compiled into this binary.
-                sqlx::query(sqlx::AssertSqlSafe(s))
-                    .execute(&pool)
+                result = sqlx::query(sqlx::AssertSqlSafe(s))
+                    .execute(&mut *conn)
                     .await
-                    .map_err(backend)?;
+                    .map(drop)
+                    .map_err(backend);
+                if result.is_err() {
+                    break;
+                }
             }
+            sqlx::query("DO RELEASE_LOCK('opendox_setup')")
+                .execute(&mut *conn)
+                .await
+                .map_err(backend)?;
+            result?;
+            drop(conn);
             my::schema_version(&pool).await
         })?,
         #[allow(unreachable_patterns)]
