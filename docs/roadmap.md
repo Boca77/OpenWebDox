@@ -377,8 +377,9 @@ are there out of the box and go when switched off; view-only keeps Download and 
   `DocumentFiles`, `Presence`, `openBrowserFontLibrary`, `EDITOR_STRINGS(_MK)`,
   `ACCESSIBILITY_MK`; the view's `"layout"` event, `element`, `zoom`; `Toolbar` `onOpen`,
   `onDownload`, `zoom`. `Collaboration` now type-checks with the bundled `Editor`.
-- 0.2.1, found putting it in eFakta: Page setup's margins are in centimetres in Macedonian
-  (`units`, `e2e:pages`), and an editor put in the page after `createEditor` still gets its
+- 0.2.1, found putting it in eFakta: Page setup's margins and the Image options panel's size
+  and position are in centimetres in Macedonian (`units`, `e2e:pages`, `e2e:images`); the
+  panel says "Select a picture to change it." when none is selected (it was an icon alone), and an editor put in the page after `createEditor` still gets its
   comment column and outline at its first layout there (`e2e:toolbar`); before, they were
   silently left out. The floating outline counts its room from the editor's own area, so an
   app's sidebar never covers it (`e2e:toolbar`).

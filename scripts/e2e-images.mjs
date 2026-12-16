@@ -157,9 +157,17 @@ await ev(`(() => { const t = document.getElementById('img-alt'); t.value = 'A bl
 p = await props();
 check("panel sets recolor, brightness, alt", p.recolor === "grayscale" && p.brightness === 30 && (await ev("window.opendox.view.imageAlt()")).startsWith("A blue"), JSON.stringify(p));
 const ratio = p.width / p.height;
-await ev(`(() => { const w = document.getElementById('img-width'); w.value = '2'; w.dispatchEvent(new Event('change')); })()`);
+// The demo is in Macedonian, so sizes are in centimetres: 5.08 cm is 2 in, 144pt.
+check("size in centimetres", (await ev("document.querySelector('#image-panel .opendox-panel-unit').textContent")) === "cm");
+await ev(`(() => { const w = document.getElementById('img-width'); w.value = '5.08'; w.dispatchEvent(new Event('change')); })()`);
 p = await props();
 check("panel width keeps the locked ratio", near(p.width, 144, 0.01) && near(p.width / p.height, ratio, 0.01), JSON.stringify(p));
+const picked = await ev("window.opendox.view.selectedImage");
+await ev("window.opendox.view.selectImage(null)");
+await sleep(100);
+check("with no picture selected the panel says so", (await ev("document.getElementById('panel-empty').textContent")) === "Изберете слика за да ја промените." && (await ev("document.getElementById('panel-body').hidden")));
+await ev(`window.opendox.view.selectImage(${JSON.stringify(picked)})`);
+await sleep(100);
 
 if (OUT) {
   await sleep(300);

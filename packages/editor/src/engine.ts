@@ -108,7 +108,7 @@ export interface CreateEditorOptions {
   /** The Page setup dialog and its toolbar button (default on). */
   pageSetup?: Part<{ papers?: readonly PaperSize[]; units?: "in" | "cm" }>;
   /** The bar under a selected picture and the Image options panel (default on). */
-  imageTools?: Part<{ panelTop?: () => number }>;
+  imageTools?: Part<{ panelTop?: () => number; units?: "in" | "cm" }>;
   /** The bubble under a link at the caret (default on). */
   linkBubble?: boolean;
   /** Row and column commands on right-click in a table (default on). */

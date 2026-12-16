@@ -14,9 +14,11 @@ export interface ImageToolsOptions extends ComponentOptions {
   strings?: Partial<EditorStrings>;
   /** Where the panel's top edge goes, in window pixels (default: under the toolbar, or 0). */
   panelTop?: () => number;
+  /** Size and position in inches or centimetres (default: centimetres in Macedonian, else inches). */
+  units?: "in" | "cm";
 }
 
-const PT_PER_IN = 72;
+const PT_PER = { in: 72, cm: 72 / 2.54 } as const;
 const WRAPS: WrapMode[] = ["inline", "wrap", "break", "behind", "front"];
 const RECOLORS: Recolor[] = ["none", "grayscale", "sepia", "negative"];
 
@@ -45,6 +47,8 @@ export class ImageTools {
   readonly panel: HTMLElement;
   private readonly kit: Kit;
   private readonly s: EditorStrings;
+  /** Size and position fields are in these units. */
+  private readonly units: "in" | "cm";
   private readonly menu: HTMLElement;
   private readonly trigger: HTMLButtonElement;
   private readonly options: HTMLButtonElement;
@@ -64,6 +68,9 @@ export class ImageTools {
   ) {
     const kit = (this.kit = new Kit(opts));
     const s = (this.s = stringsFor(opts.language ?? "en", opts.strings));
+    const units = (this.units = opts.units ?? (opts.language === "mk" ? "cm" : "in"));
+    const unit = PT_PER[units];
+    const step = units === "cm" ? "0.01" : "0.05";
 
     // ── The bar ──
     this.bar = kit.el("div", "opendox-ui opendox-image-bar", undefined, { role: "toolbar", "aria-label": s.image });
@@ -137,7 +144,9 @@ export class ImageTools {
     kit.listen(close, "click", () => this.closePanel());
     head.append(h, close);
     this.empty = kit.el("div", "opendox-panel-empty");
-    this.empty.append(kit.icon("image"));
+    const pick = document.createElement("p");
+    pick.textContent = s["image.pick"];
+    this.empty.append(kit.icon("image"), pick);
     kit.name(this.empty, "panel-empty");
     this.body = kit.el("div", "opendox-panel-body");
     kit.name(this.body, "panel-body");
@@ -149,9 +158,9 @@ export class ImageTools {
 
     // Size and rotation.
     const size = this.section(s["image.sizeRotation"], true);
-    const width = this.input("img-width", { min: "0.05", step: "0.05" });
-    const height = this.input("img-height", { min: "0.05", step: "0.05" });
-    size.append(this.row([kit.field(s["image.width"], width), kit.field(s["image.height"], height)], "in"));
+    const width = this.input("img-width", { min: step, step });
+    const height = this.input("img-height", { min: step, step });
+    size.append(this.row([kit.field(s["image.width"], width), kit.field(s["image.height"], height)], units));
     const lock = kit.el("input", null, undefined, { type: "checkbox" });
     lock.checked = true;
     kit.name(lock, "img-lock");
@@ -175,8 +184,8 @@ export class ImageTools {
     size.append(angleRow);
     const commitSize = (changed: "w" | "h") => {
       if (!view.imageProps()) return;
-      let w = Number(width.value) * PT_PER_IN;
-      let hh = Number(height.value) * PT_PER_IN;
+      let w = Number(width.value) * unit;
+      let hh = Number(height.value) * unit;
       if (lock.checked) {
         if (changed === "w") hh = w / this.aspect;
         else w = hh * this.aspect;
@@ -211,10 +220,10 @@ export class ImageTools {
     // Position.
     this.position = this.section(s["image.position"]);
     kit.name(this.position, "position-section");
-    const x = this.input("img-x", { step: "0.05" });
-    const y = this.input("img-y", { step: "0.05" });
-    this.position.append(this.row([kit.field("X", x), kit.field("Y", y)], "in"));
-    const commitOffset = () => view.setImageOffset(Number(x.value) * PT_PER_IN, Number(y.value) * PT_PER_IN);
+    const x = this.input("img-x", { step });
+    const y = this.input("img-y", { step });
+    this.position.append(this.row([kit.field("X", x), kit.field("Y", y)], units));
+    const commitOffset = () => view.setImageOffset(Number(x.value) * unit, Number(y.value) * unit);
     kit.listen(x, "change", commitOffset);
     kit.listen(y, "change", commitOffset);
 
@@ -409,9 +418,9 @@ export class ImageTools {
     const set = (name: string, v: string) => {
       if (this.f[name] !== active) this.f[name].value = v;
     };
-    const inches = (pt: number) => String(Math.round((pt / PT_PER_IN) * 100) / 100);
-    set("img-width", inches(p.width));
-    set("img-height", inches(p.height));
+    const inUnits = (pt: number) => String(Math.round((pt / PT_PER[this.units]) * 100) / 100);
+    set("img-width", inUnits(p.width));
+    set("img-height", inUnits(p.height));
     set("img-scale", p.pxWidth ? String(Math.round((p.width / (p.pxWidth * 0.75)) * 100)) : "100");
     set("img-rotation", String(Math.round(p.rotation * 10) / 10));
     const wrap = p.inTable ? "inline" : p.wrap;
@@ -423,8 +432,8 @@ export class ImageTools {
     this.position.classList.toggle("opendox-off", !positioned);
     (this.f["img-x"] as HTMLInputElement).disabled = !positioned;
     (this.f["img-y"] as HTMLInputElement).disabled = !positioned || wrap === "break";
-    set("img-x", inches(p.x));
-    set("img-y", inches(p.y));
+    set("img-x", inUnits(p.x));
+    set("img-y", inUnits(p.y));
     for (const b of this.recolorChoices) b.setAttribute("aria-pressed", String(b.dataset.recolor === p.recolor));
     for (const [name, v] of [["img-transparency", p.transparency], ["img-brightness", p.brightness], ["img-contrast", p.contrast]] as const) {
       set(name, String(Math.round(v)));

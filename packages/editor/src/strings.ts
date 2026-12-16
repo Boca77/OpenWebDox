@@ -89,6 +89,7 @@ export const UI_STRINGS = {
 
   image: "Image",
   "image.options": "Image options",
+  "image.pick": "Select a picture to change it.",
   "image.wrap": "Text wrapping",
   "image.wrapNow": "Text wrapping: {mode}",
   "wrap.inline": "In line",
@@ -282,6 +283,7 @@ export const EDITOR_STRINGS_MK: EditorStrings = {
 
   image: "Слика",
   "image.options": "Опции за слика",
+  "image.pick": "Изберете слика за да ја промените.",
   "image.wrap": "Обвивање текст",
   "image.wrapNow": "Обвивање текст: {mode}",
   "wrap.inline": "Во ред",

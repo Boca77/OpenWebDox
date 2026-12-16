@@ -635,7 +635,8 @@ const LOOK = `
 :where(.opendox-swatch-grayscale) { background: linear-gradient(135deg, #e5e7eb, #4b5563); }
 :where(.opendox-swatch-sepia) { background: linear-gradient(135deg, #f3e3c3, #8a6a3d); }
 :where(.opendox-swatch-negative) { background: linear-gradient(135deg, #1e3a8a, #fbbf24); }
-:where(.opendox-panel-empty) { display: flex; justify-content: center; padding: 48px 0; color: var(--opendox-ui-muted, #5b6270); }
+:where(.opendox-panel-empty) { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 16px; color: var(--opendox-ui-muted, #5b6270); font-size: 13px; text-align: center; }
+:where(.opendox-panel-empty p) { margin: 0; }
 
 /* Page setup */
 :where(.opendox-setup-row) { display: grid; grid-template-columns: 120px 1fr; align-items: start; gap: 12px; }

@@ -886,15 +886,22 @@ textarea.field {
 }
 .opendox-panel-empty {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.75rem;
   min-height: 12rem;
-  color: var(--dim);
+  padding: 0 1rem;
+  font-size: 0.8125rem;
+  text-align: center;
+  color: var(--text-2);
 }
 .opendox-panel-empty .icon {
   width: 1.75rem;
   height: 1.75rem;
+  color: var(--dim);
 }
+.opendox-panel-empty p { margin: 0; }
 
 /* ── Comments: cards beside their text ── */
 #comments {
