@@ -94,7 +94,9 @@ const hidden = (id) => ev(`document.getElementById(${JSON.stringify(id)}).hidden
 const clickEl = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).click()`);
 
 const comments = () => ev("window.opendox.view.comments()");
-const cards = () => ev(`[...document.querySelectorAll('#comments .comment')].map((c) => ({ id: c.dataset.id ?? null, current: c.getAttribute('aria-current'), text: c.textContent, top: parseFloat(c.style.top) }))`);
+// A card's top in page coordinates: its column's top plus the card's own offset (a translate).
+const cards = () => ev(`[...document.querySelectorAll('#comments .opendox-comment')].map((c) => ({ id: c.dataset.id ?? null, current: c.getAttribute('aria-current'), text: c.textContent,
+  top: parseFloat(c.parentElement.style.top) + parseFloat(c.style.translate.split(' ')[1] ?? '0') }))`);
 /** Highlight colours (0xRRGGBB) drawn on page 0. */
 const highlights = () => ev(`(() => { const e = window.opendox.editor; e.layout(); const d = e.page_decorations(0); const out = [];
   for (let i = 0; i < d.length; i += 6) if (d[i] === 0) out.push(d[i + 5]); return [...new Set(out)]; })()`);
@@ -120,7 +122,7 @@ check("the card sits level with its text", Math.abs(cd[0].top - lineY) < 2, `${c
 check("its text is highlighted strongly while open", (await highlights()).includes(0xffd966), JSON.stringify(await highlights()));
 
 // 2. Reply from the open card.
-await ev(`document.querySelector('#comments .comment[aria-current=true] textarea').focus()`);
+await ev(`document.querySelector('#comments .opendox-comment[aria-current=true] textarea').focus()`);
 await type("The heroine.");
 await key("Enter");
 cs = await comments();
@@ -173,11 +175,11 @@ if (OUT) {
 }
 
 // 6. Resolve the first from its card; delete the second.
-await ev(`document.querySelector('#comments .comment[data-id="${cs[0].id}"] [aria-label=Resolve]').click()`);
+await ev(`document.querySelector('#comments .opendox-comment[data-id="${cs[0].id}"] [aria-label=Resolve]').click()`);
 cs = await comments();
 check("resolve marks it resolved", cs.find((c) => c.text === "Who is she?")?.resolved === true);
 check("…and its card goes", (await cards()).length === 1);
-await ev(`document.querySelector('#comments .comment [aria-label=Delete]').click()`);
+await ev(`document.querySelector('#comments .opendox-comment [aria-label=Delete]').click()`);
 check("delete removes it", (await comments()).every((c) => c.text !== "Which way?"));
 check("no open comment highlights left", (await highlights()).every((c) => c !== 0xfff2cc && c !== 0xffd966), JSON.stringify(await highlights()));
 

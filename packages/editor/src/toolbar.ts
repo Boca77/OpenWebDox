@@ -11,6 +11,7 @@
  */
 
 import { FontError } from "./fonts.js";
+import { classList, fill, ICONS, keepInWindow, SVG_NS } from "./ui.js";
 import type { Alignment, EditorView, FormatState, ListType, ParagraphStyleName } from "./view.js";
 
 /**
@@ -19,6 +20,11 @@ import type { Alignment, EditorView, FormatState, ListType, ParagraphStyleName }
  */
 export const TOOLBAR_STRINGS = {
   "toolbar.label": "Formatting",
+  open: "Open a Word file",
+  download: "Download",
+  "download.pdf": "PDF",
+  "download.docx": "Word",
+  "zoom.label": "Zoom",
   undo: "Undo",
   redo: "Redo",
   "style.label": "Paragraph style",
@@ -168,6 +174,12 @@ export interface ToolbarOptions {
   classes?: ToolbarClasses;
   /** Inject the default look (default true). Turn it off to style the toolbar yourself. */
   theme?: boolean;
+  /** Shows an Open button that calls this (the app asks for a Word file and opens it). */
+  onOpen?: () => void;
+  /** Shows a Download menu (PDF, Word) that calls this with the format picked. */
+  onDownload?: (format: "pdf" | "docx") => void;
+  /** Shows a zoom menu: `true` for 50–200%, or the zooms to offer (1 = 100%). */
+  zoom?: boolean | readonly number[];
   /** Shows a Comment button that calls this (the app opens its new-comment box). */
   onComment?: () => void;
   /** Shows a Page setup button that calls this (the app opens its page setup dialog). */
@@ -198,42 +210,6 @@ const FONT_TYPES = ".ttf,.otf,.ttc,.otc,font/ttf,font/otf,font/collection";
 /** Larger files are refused before they're read (the largest CJK fonts are about 20 MB). */
 const MAX_FONT_MB = 50;
 
-/*
- * Icon paths from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors
- * 2022; the footnote and spacing marks are drawn in the same style. 24 × 24, stroke 2.
- */
-const ICONS: Record<string, string> = {
-  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
-  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
-  bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
-  italic: '<path d="M19 4h-9"/><path d="M14 20H5"/><path d="M15 4 9 20"/>',
-  underline: '<path d="M6 4v6a6 6 0 0 0 12 0V4"/><path d="M4 20h16"/>',
-  strike: '<path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><path d="M4 12h16"/>',
-  letter: '<path d="m5 20 7-16 7 16"/><path d="M7.6 14h8.8"/>',
-  highlighter: '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
-  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-  unlink: '<path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><path d="M8 2v3"/><path d="M2 8h3"/><path d="M16 19v3"/><path d="M19 16h3"/>',
-  comment: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/>',
-  "align-left": '<path d="M21 6H3"/><path d="M15 12H3"/><path d="M17 18H3"/>',
-  "align-center": '<path d="M21 6H3"/><path d="M17 12H7"/><path d="M19 18H5"/>',
-  "align-right": '<path d="M21 6H3"/><path d="M21 12H9"/><path d="M21 18H7"/>',
-  "align-justify": '<path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/>',
-  "list-bullet": '<path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/>',
-  "list-number": '<path d="M10 6h11"/><path d="M10 12h11"/><path d="M10 18h11"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
-  "list-check": '<rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
-  outdent: '<path d="M21 6H11"/><path d="M21 12H11"/><path d="M21 18H11"/><path d="m7 8-4 4 4 4"/>',
-  indent: '<path d="M21 6H11"/><path d="M21 12H11"/><path d="M21 18H11"/><path d="m3 8 4 4-4 4"/>',
-  spacing: '<path d="m3 7 3-3 3 3"/><path d="m3 17 3 3 3-3"/><path d="M6 4v16"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
-  table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M12 3v18"/>',
-  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
-  footnote: '<path d="m4 19 8-8"/><path d="m12 19-8-8"/><path d="M20 12h-4c0-1.5.44-2 1.5-2.5S20 8.33 20 7c0-.47-.17-.93-.48-1.29a2.1 2.1 0 0 0-2.62-.44c-.42.24-.74.61-.9 1.06"/>',
-  margins: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M4 7h16"/><path d="M4 17h16"/>',
-  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
-  // A T with a plus, in the same style.
-  "font-add": '<path d="M3 7V4h12v3"/><path d="M9 4v16"/><path d="M6 20h6"/><path d="M19 12v8"/><path d="M15 16h8"/>',
-  "page-setup": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',
-  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
-};
 
 const STYLE_ID = "opendox-toolbar-style";
 /*
@@ -331,8 +307,6 @@ const STYLES = `
 }
 `;
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
 /** A panel opened by a toolbar button. */
 interface Panel {
   isOpen(): boolean;
@@ -412,7 +386,8 @@ export class Toolbar {
   /** Brings every control up to date. Runs by itself on edits and caret moves. */
   refresh(): void {
     if (this.destroyed) return;
-    const all = () => this.element.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button, select");
+    // Downloading and zooming still work on a view-only document.
+    const all = () => this.element.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button:not([data-view-only]), select:not([data-view-only])");
     // A view-only document: editing controls do nothing, so they say so.
     if (this.view.readOnly) {
       for (const el of all()) el.disabled = true;
@@ -443,6 +418,7 @@ export class Toolbar {
   private build(): void {
     const sep = () => this.el("span", "opendox-tb-sep", this.cls.separator, { "aria-hidden": "true" });
     const parts = [
+      this.files(),
       this.history(),
       this.textStyle(),
       this.characterFormats(),
@@ -458,11 +434,71 @@ export class Toolbar {
     this.element.append(this.colorPanel());
   }
 
+  /** Open and Download, when the app handles them. */
+  private files(): HTMLElement | null {
+    const { onOpen, onDownload } = this.options;
+    if (!onOpen && !onDownload) return null;
+    const g = this.group();
+    if (onOpen) g.append(this.button("open-docx", "folder-open", this.s.open, onOpen, false));
+    if (onDownload) {
+      const anchor = this.anchor();
+      const trigger = this.button("download-trigger", "download", this.s.download, null, false);
+      trigger.setAttribute("aria-haspopup", "menu");
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.dataset.viewOnly = "";
+      const menu = this.popoverEl("download-menu", this.s.download);
+      menu.setAttribute("role", "menu");
+      menu.classList.add("opendox-tb-menu");
+      const items = (["pdf", "docx"] as const).map((format) => {
+        const b = this.el("button", "opendox-tb-menu-item", this.cls.menuItem, { type: "button", role: "menuitem" }) as HTMLButtonElement;
+        this.name(b, `export-${format}`);
+        b.dataset.viewOnly = "";
+        const span = this.el("span", null);
+        span.textContent = this.s[`download.${format}`];
+        b.append(this.icon("file-text"), span);
+        menu.append(b);
+        return [b, format] as const;
+      });
+      anchor.append(trigger, menu);
+      controls(trigger, menu);
+      const pop = this.panel(trigger, menu);
+      this.listen(trigger, "click", () => (pop.isOpen() ? pop.close(false) : pop.open(items[0][0])));
+      for (const [b, format] of items) {
+        this.listen(b, "click", () => {
+          pop.close(false);
+          onDownload(format);
+        });
+      }
+      this.listen(menu, "keydown", (e) => {
+        const key = (e as KeyboardEvent).key;
+        if (key !== "ArrowDown" && key !== "ArrowUp") return;
+        e.preventDefault();
+        const i = items.findIndex(([b]) => b === document.activeElement);
+        items[(i + (key === "ArrowDown" ? 1 : items.length - 1)) % items.length][0].focus();
+      });
+      g.append(anchor);
+    }
+    return g;
+  }
+
   private history(): HTMLElement {
     const g = this.group();
     const undo = this.button("undo", "undo", this.s.undo, () => this.view.undo());
     const redo = this.button("redo", "redo", this.s.redo, () => this.view.redo());
     g.append(undo, redo);
+    const zooms = this.options.zoom === true ? [0.5, 0.75, 0.9, 1, 1.25, 1.5, 2] : this.options.zoom || [];
+    if (zooms.length > 0) {
+      const percent = new Intl.NumberFormat(this.options.locale ?? (document.documentElement.lang || undefined), { style: "percent" });
+      const zoom = this.select(
+        "zoom",
+        this.s["zoom.label"],
+        zooms.map((z) => [String(z), percent.format(z)]),
+        (v) => this.view.setZoom(Number(v)),
+      );
+      zoom.dataset.viewOnly = "";
+      zoom.value = String(zooms.includes(this.view.zoom) ? this.view.zoom : zooms.includes(1) ? 1 : zooms[0]);
+      g.append(zoom);
+    }
     this.refreshers.push((s) => {
       undo.disabled = !s.canUndo;
       redo.disabled = !s.canRedo;
@@ -1224,30 +1260,7 @@ export class Toolbar {
   }
 }
 
-/**
- * Slides a panel just opened sideways if it runs past the window's edge, as panels of buttons
- * late in the bar (or on a wrapped row) do. Uses `translate`, leaving `left`/`right` to CSS.
- */
-function keepInWindow(panel: HTMLElement): void {
-  const GAP = 8;
-  panel.style.translate = "";
-  const r = panel.getBoundingClientRect();
-  const over = r.right - (document.documentElement.clientWidth - GAP);
-  // The left edge wins when the panel is wider than the window.
-  const dx = Math.max(over > 0 ? -over : 0, GAP - r.left);
-  if (dx !== 0 && (over > 0 || r.left < GAP)) panel.style.translate = `${dx}px 0`;
-}
-
 /** Points `button` at the panel it opens, when the panel has an id to point at. */
 function controls(button: HTMLElement, panel: HTMLElement): void {
   if (panel.id) button.setAttribute("aria-controls", panel.id);
-}
-
-/** Puts values into a label's `{name}` slots. */
-function fill(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (slot, name: string) => values[name] ?? slot);
-}
-
-function classList(names: string | undefined): string[] {
-  return names ? names.split(/\s+/).filter(Boolean) : [];
 }

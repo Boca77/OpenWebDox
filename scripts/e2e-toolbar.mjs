@@ -108,12 +108,23 @@ check("Ctrl+K opens the link editor", await visible("link-panel"));
 await send("Input.insertText", { text: "https://opendox.test" });
 await clickOn(control("link-apply"));
 check("…and applies the link", (await fmt()).link === "https://opendox.test", String((await fmt()).link));
-check("buttons the app gave no action for aren't there",
-  await ev(`${control("comment-trigger")} === undefined && ${control("page-setup-trigger")} === undefined`));
+check("out of the box: Comment, Page setup, Open, Download, zoom",
+  await ev(`["comment-trigger", "page-setup-trigger", "open-docx", "download-trigger", "zoom"].every((n) => window.opendox.toolbar.control(n) !== undefined)`));
+check("parts switched off leave no buttons", await ev(`(async () => {
+  const { createEditor } = await import("/packages/editor/dist/engine.js");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const made = await createEditor(host, { comments: false, pageSetup: false, files: false, zoom: false, fontLibrary: false, text: "x" });
+  const gone = ["comment-trigger", "page-setup-trigger", "open-docx", "download-trigger", "zoom", "font-add"].every((n) => made.toolbar.control(n) === undefined);
+  made.destroy();
+  host.remove();
+  return gone;
+})()`));
 
 // 3. View-only locks every control, and editable again unlocks them.
 await ev("window.opendox.view.setReadOnly(true)");
-check("view-only disables every control", await ev(`[...document.querySelectorAll("#toolbar button, #toolbar select")].every((b) => b.disabled)`));
+check("view-only disables every editing control", await ev(`[...document.querySelectorAll("#toolbar button, #toolbar select")].every((b) => b.disabled === !("viewOnly" in b.dataset))`));
+check("…leaving Download and zoom", await ev(`["download-trigger", "zoom"].every((n) => !window.opendox.toolbar.control(n).disabled)`));
 await ev("window.opendox.view.setReadOnly(false)");
 check("editable again enables them", await ev(`["bold", "para-style", "insert-table", "insert-image"].every((n) => !window.opendox.toolbar.control(n).disabled)`));
 

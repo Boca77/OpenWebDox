@@ -475,5 +475,21 @@ only).
   refused before they're read; WOFF/WOFF2 are refused with a reason (no decompressor
   bundled), as is anything that isn't a font. The same bytes registered twice are stored once.
 
+## D33 — The package ships the whole editor, every part on by default (2026-12-16)
+- Comments, outline, page setup, picture tools, link bubble, table menu, Open/Download, zoom
+  and presence move from the demo into `@opendox/editor`, and `createEditor` turns them all
+  on. Reverses the part of D27/D31 that kept them as app code: the owner's point was that a
+  package whose comments or picture options have to be copied out of a demo isn't ready out
+  of the box, which is what it is for.
+- Layout decisions are made once with an escape hatch for each: comment cards beside the page
+  (or a drawer when there's no room), the outline floating left of the pages (or in the app's
+  `host`), popups fixed to the window. Every part can be switched off, placed elsewhere,
+  given the app's classes, or left unstyled (`theme: false`).
+- One look system for all parts: their own `opendox-*` classes, a default look at zero
+  specificity read from `--opendox-*` variables, and one `UiClasses` set for shared pieces.
+  English and Macedonian strings ship with the package; other languages pass `strings`.
+- The Add font button still appears only when the app gives a font library (D32). A browser
+  library (`openBrowserFontLibrary`) is exported for demos, never the default.
+
 ## Open
 - Colour emoji rendering.

@@ -24,8 +24,10 @@ crates/
   opendox-import   .docx import into plain `Content` the model writes in one change
 packages/
   editor           TS: canvas renderer, input (hidden textarea, IME), selection, collaboration,
-                   toolbar, screen-reader copy; ships the wasm + fonts (`@opendox/editor/engine`)
-demo/              dev harness page (plain ES modules, no bundler)
+                   toolbar, comments, outline, page setup, picture tools, link bubble, table
+                   menu, Open/Download, screen-reader copy; ships the wasm + fonts
+                   (`@opendox/editor/engine`, whose createEditor turns every part on)
+demo/              dev harness page over createEditor, restyled as eFakta (plain ES modules)
 scripts/serve.mjs  zero-dependency static server for the demo
 docs/
   roadmap.md       milestones and done-criteria — work milestone by milestone

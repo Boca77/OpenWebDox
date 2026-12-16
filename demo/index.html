@@ -10,56 +10,12 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <!-- Icons, drawn in Lucide's style (24 × 24, stroke 2, round caps). -->
+    <!-- The page's own icons (Lucide, 24 × 24, stroke 2); the editor package draws its own. -->
     <svg xmlns="http://www.w3.org/2000/svg" hidden>
-      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></symbol>
-      <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></symbol>
-      <symbol id="i-bold" viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" /></symbol>
-      <symbol id="i-italic" viewBox="0 0 24 24"><path d="M19 4h-9" /><path d="M14 20H5" /><path d="M15 4 9 20" /></symbol>
-      <symbol id="i-underline" viewBox="0 0 24 24"><path d="M6 4v6a6 6 0 0 0 12 0V4" /><path d="M4 20h16" /></symbol>
-      <symbol id="i-strike" viewBox="0 0 24 24"><path d="M16 4H9a3 3 0 0 0-2.83 4" /><path d="M14 12a4 4 0 0 1 0 8H6" /><path d="M4 12h16" /></symbol>
-      <symbol id="i-letter" viewBox="0 0 24 24"><path d="m5 20 7-16 7 16" /><path d="M7.6 14h8.8" /></symbol>
-      <symbol id="i-highlighter" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3" /><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" /></symbol>
-      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
-      <symbol id="i-unlink" viewBox="0 0 24 24"><path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71" /><path d="M8 2v3" /><path d="M2 8h3" /><path d="M16 19v3" /><path d="M19 16h3" /></symbol>
-      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a2.82 2.82 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" /></symbol>
-      <symbol id="i-comment" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v6" /><path d="M9 10h6" /></symbol>
-      <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M21 6H3" /><path d="M15 12H3" /><path d="M17 18H3" /></symbol>
-      <symbol id="i-align-center" viewBox="0 0 24 24"><path d="M21 6H3" /><path d="M17 12H7" /><path d="M19 18H5" /></symbol>
-      <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M21 6H3" /><path d="M21 12H9" /><path d="M21 18H7" /></symbol>
-      <symbol id="i-align-justify" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M3 12h18" /><path d="M3 18h18" /></symbol>
-      <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 6h.01" /><path d="M3 12h.01" /><path d="M3 18h.01" /><path d="M8 6h13" /><path d="M8 12h13" /><path d="M8 18h13" /></symbol>
-      <symbol id="i-list-ordered" viewBox="0 0 24 24"><path d="M10 6h11" /><path d="M10 12h11" /><path d="M10 18h11" /><path d="M4 6h1v4" /><path d="M4 10h2" /><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" /></symbol>
-      <symbol id="i-list-todo" viewBox="0 0 24 24"><rect x="3" y="5" width="6" height="6" rx="1" /><path d="m3 17 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></symbol>
-      <symbol id="i-outdent" viewBox="0 0 24 24"><path d="M21 6H11" /><path d="M21 12H11" /><path d="M21 18H11" /><path d="m7 8-4 4 4 4" /></symbol>
-      <symbol id="i-indent" viewBox="0 0 24 24"><path d="M21 6H11" /><path d="M21 12H11" /><path d="M21 18H11" /><path d="m3 8 4 4-4 4" /></symbol>
-      <symbol id="i-spacing" viewBox="0 0 24 24"><path d="m3 7 3-3 3 3" /><path d="m3 17 3 3 3-3" /><path d="M6 4v16" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></symbol>
-      <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18" /><path d="M3 15h18" /><path d="M12 3v18" /></symbol>
-      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21" /></symbol>
-      <symbol id="i-footnote" viewBox="0 0 24 24"><path d="m4 19 8-8" /><path d="m12 19-8-8" /><path d="M20 12h-4c0-1.5.44-2 1.5-2.5S20 8.33 20 7c0-.47-.17-.93-.48-1.29a2.1 2.1 0 0 0-2.62-.44c-.42.24-.74.61-.9 1.06" /></symbol>
-      <symbol id="i-margins" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M4 7h16" /><path d="M4 17h16" /></symbol>
-      <symbol id="i-page-setup" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><rect x="7" y="7" width="10" height="10" rx="1" /></symbol>
-      <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol>
-      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></symbol>
-      <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
       <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
-      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
-      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
-      <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></symbol>
-      <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 8v4" /><path d="M12 16h.01" /></symbol>
-      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7" /><path d="M10 4H3" /><path d="M21 12h-9" /><path d="M8 12H3" /><path d="M21 20h-5" /><path d="M12 20H3" /><path d="M14 2v4" /><path d="M8 10v4" /><path d="M16 18v4" /></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
-      <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></symbol>
-      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></symbol>
-      <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /></symbol>
-      <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m4.9 4.9 14.2 14.2" /></symbol>
-      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
-      <symbol id="i-rows-above" viewBox="0 0 24 24"><rect x="3" y="12" width="18" height="9" rx="2" /><path d="M12 3v6" /><path d="M9 6h6" /></symbol>
-      <symbol id="i-rows-below" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="9" rx="2" /><path d="M12 15v6" /><path d="M9 18h6" /></symbol>
-      <symbol id="i-cols-left" viewBox="0 0 24 24"><rect x="12" y="3" width="9" height="18" rx="2" /><path d="M3 12h6" /><path d="M6 9v6" /></symbol>
-      <symbol id="i-cols-right" viewBox="0 0 24 24"><rect x="3" y="3" width="9" height="18" rx="2" /><path d="M15 12h6" /><path d="M18 9v6" /></symbol>
     </svg>
 
     <header class="app-header">
@@ -74,222 +30,23 @@
             <div><dt>Render</dt><dd id="s-render">–</dd></div>
             <div><dt>Cell</dt><dd id="s-cell">–</dd></div>
           </dl>
-          <span id="s-saved" class="saved" aria-live="polite" hidden></span>
-          <div id="sync" hidden>
-            <span id="s-sync" class="badge" aria-live="polite"></span>
-            <ul id="people" class="people" data-i18n-aria-label="people.label" aria-label="Луѓе на документот"></ul>
-          </div>
+          <div id="presence-slot"></div>
           <button id="theme-toggle" class="tb" type="button" aria-pressed="false" data-i18n-aria-label="theme.dark" aria-label="Темен режим">
             <svg class="icon theme-moon" aria-hidden="true"><use href="#i-moon" /></svg>
             <svg class="icon theme-sun" aria-hidden="true"><use href="#i-sun" /></svg>
           </button>
-          <select id="zoom" data-i18n-aria-label="zoom.label" aria-label="Зум">
-            <option value="0.75">75%</option>
-            <option value="1" selected>100%</option>
-            <option value="1.5">150%</option>
-            <option value="2">200%</option>
-          </select>
-          <button id="open-docx" class="btn-secondary" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-folder-open" /></svg>
-            <span data-i18n="open">Отвори</span>
-          </button>
-          <input id="open-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
-          <div class="anchor">
-            <button id="download-trigger" class="btn-secondary" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="download-menu">
-              <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-              <span data-i18n="download">Преземи</span>
-              <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
-            </button>
-            <div id="download-menu" class="menu-list popover-right" role="menu" data-i18n-aria-label="download" aria-label="Преземи" hidden>
-              <button id="export-pdf" class="menu-item" type="button" role="menuitem">
-                <svg class="icon" aria-hidden="true"><use href="#i-file-text" /></svg><span data-i18n="download.pdf">PDF</span>
-              </button>
-              <button id="export-docx" class="menu-item" type="button" role="menuitem">
-                <svg class="icon" aria-hidden="true"><use href="#i-file-text" /></svg><span data-i18n="download.docx">Word</span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
 
-      <!-- Filled by the editor package's Toolbar (packages/editor/src/toolbar.ts). -->
+      <!-- Everything below the bar comes from the editor package (createEditor). -->
       <div id="format-bar" class="toolbar"></div>
     </header>
 
     <div class="panel-edge" aria-hidden="true"></div>
     <main id="pages" data-i18n-aria-label="app.title" aria-label="Документ"></main>
 
-    <!-- The outline: titles and headings, in the sidebar where there's room. -->
-    <nav id="outline" aria-labelledby="outline-title">
-      <h2 id="outline-title" class="section-label" data-i18n="outline">Содржина</h2>
-      <ol id="outline-list"></ol>
-    </nav>
-
-    <!-- Comment cards beside the text they're about (a drawer when the window is narrow). -->
-    <aside id="comments" data-i18n-aria-label="comments" aria-label="Коментари"></aside>
-
-    <!-- Under a link while the caret is in it. -->
-    <div id="link-bubble" class="popover" role="dialog" data-i18n-aria-label="link" aria-label="Врска" hidden>
-      <a id="bubble-url" target="_blank" rel="noopener noreferrer"></a>
-      <button id="bubble-edit" class="tb" type="button" data-i18n-aria-label="edit" aria-label="Уреди"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></button>
-      <button id="bubble-remove" class="tb" type="button" data-i18n-aria-label="link.remove" aria-label="Отстрани врска"><svg class="icon" aria-hidden="true"><use href="#i-unlink" /></svg></button>
-    </div>
-
-    <ul id="table-menu" class="menu-list" role="menu" data-i18n-aria-label="table.menu" aria-label="Табела" hidden>
-      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertRowAbove"><svg class="icon" aria-hidden="true"><use href="#i-rows-above" /></svg><span data-i18n="table.rowAbove">Вметни ред над</span></button></li>
-      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertRowBelow"><svg class="icon" aria-hidden="true"><use href="#i-rows-below" /></svg><span data-i18n="table.rowBelow">Вметни ред под</span></button></li>
-      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertColumnLeft"><svg class="icon" aria-hidden="true"><use href="#i-cols-left" /></svg><span data-i18n="table.colLeft">Вметни колона лево</span></button></li>
-      <li role="none"><button class="menu-item" type="button" role="menuitem" data-cmd="insertColumnRight"><svg class="icon" aria-hidden="true"><use href="#i-cols-right" /></svg><span data-i18n="table.colRight">Вметни колона десно</span></button></li>
-      <li role="separator" class="menu-sep"></li>
-      <li role="none"><button class="menu-item menu-item--danger" type="button" role="menuitem" data-cmd="deleteRow"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg><span data-i18n="table.deleteRow">Избриши ред</span></button></li>
-      <li role="none"><button class="menu-item menu-item--danger" type="button" role="menuitem" data-cmd="deleteColumn"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg><span data-i18n="table.deleteCol">Избриши колона</span></button></li>
-      <li role="none"><button class="menu-item menu-item--danger" type="button" role="menuitem" data-cmd="deleteTable"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg><span data-i18n="table.delete">Избриши табела</span></button></li>
-    </ul>
-
-    <div id="image-bar" role="toolbar" data-i18n-aria-label="image" aria-label="Слика" hidden>
-      <div class="anchor">
-        <button id="wrap-trigger" class="tb" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="wrap-menu">
-          <span class="current"></span><svg class="icon chevron" aria-hidden="true"><use href="#i-chevron-down" /></svg>
-        </button>
-        <ul id="wrap-menu" class="menu-list" role="menu" data-i18n-aria-label="image.wrap" aria-label="Обвивање текст" hidden></ul>
-      </div>
-      <span class="sep" aria-hidden="true"></span>
-      <button id="image-options" class="tb" type="button" aria-expanded="false" aria-controls="image-panel" data-i18n-aria-label="image.options" aria-label="Опции за слика"><svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg></button>
-      <button id="image-delete" class="tb" type="button" data-i18n-aria-label="delete" aria-label="Избриши"><svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg></button>
-    </div>
-
-    <aside id="image-panel" data-i18n-aria-label="image.options" aria-label="Опции за слика" hidden>
-      <header>
-        <h2 class="panel-title" data-i18n="image.options">Опции за слика</h2>
-        <button id="panel-close" class="modal-close" type="button" data-i18n-aria-label="close" aria-label="Затвори"><svg class="icon" aria-hidden="true"><use href="#i-x" /></svg></button>
-      </header>
-      <div id="panel-empty" class="empty"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg></div>
-      <div id="panel-body">
-        <details open>
-          <summary data-i18n="image.sizeRotation">Големина и ротација</summary>
-          <div class="section">
-            <div class="row">
-              <label><span class="field-label" data-i18n="image.width">Ширина</span><input id="img-width" class="field num" type="number" min="0.05" step="0.05" /></label>
-              <label><span class="field-label" data-i18n="image.height">Висина</span><input id="img-height" class="field num" type="number" min="0.05" step="0.05" /></label>
-              <span class="unit">in</span>
-            </div>
-            <label class="check"><input id="img-lock" type="checkbox" checked /><span data-i18n="image.lock">Заклучи пропорции</span></label>
-            <div class="row">
-              <label><span class="field-label" data-i18n="image.scale">Размер</span><input id="img-scale" class="field num" type="number" min="1" step="5" /></label>
-              <span class="unit">%</span>
-            </div>
-            <button id="img-reset-size" class="btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-maximize" /></svg><span data-i18n="image.original">Оригинална големина</span></button>
-            <div class="row">
-              <label><span class="field-label" data-i18n="image.angle">Агол</span><input id="img-rotation" class="field num" type="number" step="1" /></label>
-              <span class="unit">°</span>
-              <button id="img-rotate-90" class="btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-rotate" /></svg><span data-i18n="image.rotate90">Ротирај 90°</span></button>
-            </div>
-          </div>
-        </details>
-        <details>
-          <summary data-i18n="image.wrap">Обвивање текст</summary>
-          <div class="section"><div id="img-wraps" role="group" data-i18n-aria-label="image.wrap" aria-label="Обвивање текст"></div></div>
-        </details>
-        <details>
-          <summary data-i18n="image.position">Позиција</summary>
-          <div id="position-section" class="section">
-            <div class="row">
-              <label><span class="field-label">X</span><input id="img-x" class="field num" type="number" step="0.05" /></label>
-              <label><span class="field-label">Y</span><input id="img-y" class="field num" type="number" step="0.05" /></label>
-              <span class="unit">in</span>
-            </div>
-          </div>
-        </details>
-        <details>
-          <summary data-i18n="image.recolor">Пребојување</summary>
-          <div class="section">
-            <div id="recolors" role="group" data-i18n-aria-label="image.recolor" aria-label="Пребојување">
-              <button type="button" class="menu-item recolor-choice" data-recolor="none"><span class="swatch sw-none"></span><span data-i18n="recolor.none">Без пребојување</span></button>
-              <button type="button" class="menu-item recolor-choice" data-recolor="grayscale"><span class="swatch sw-gray"></span><span data-i18n="recolor.grayscale">Сиви тонови</span></button>
-              <button type="button" class="menu-item recolor-choice" data-recolor="sepia"><span class="swatch sw-sepia"></span><span data-i18n="recolor.sepia">Сепија</span></button>
-              <button type="button" class="menu-item recolor-choice" data-recolor="negative"><span class="swatch sw-negative"></span><span data-i18n="recolor.negative">Негатив</span></button>
-            </div>
-          </div>
-        </details>
-        <details>
-          <summary data-i18n="image.adjust">Прилагодувања</summary>
-          <div class="section">
-            <label class="slider"><span data-i18n="image.transparency">Провидност</span><output id="img-transparency-out">0</output><input id="img-transparency" type="range" min="0" max="100" step="1" /></label>
-            <label class="slider"><span data-i18n="image.brightness">Осветленост</span><output id="img-brightness-out">0</output><input id="img-brightness" type="range" min="-100" max="100" step="1" /></label>
-            <label class="slider"><span data-i18n="image.contrast">Контраст</span><output id="img-contrast-out">0</output><input id="img-contrast" type="range" min="-100" max="100" step="1" /></label>
-            <button id="img-reset-adjust" class="btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-reset" /></svg><span data-i18n="image.reset">Ресетирај</span></button>
-          </div>
-        </details>
-        <details>
-          <summary data-i18n="image.alt">Алтернативен текст</summary>
-          <div class="section">
-            <label><span class="field-label" data-i18n="image.description">Опис</span><textarea id="img-alt" class="field"></textarea></label>
-          </div>
-        </details>
-      </div>
-    </aside>
-
-    <div id="page-setup-overlay" class="modal-overlay">
-      <form id="page-setup" class="modal-box modal-box--sm" role="dialog" aria-modal="true" aria-labelledby="page-setup-title" hidden>
-        <div class="modal-header">
-          <h2 id="page-setup-title" class="modal-title" data-i18n="setup">Поставување на страница</h2>
-          <button class="modal-close" type="button" data-close data-i18n-aria-label="close" aria-label="Затвори"><svg class="icon" aria-hidden="true"><use href="#i-x" /></svg></button>
-        </div>
-        <div class="form-rows">
-          <div class="form-row">
-            <label class="form-row-label" for="paper" data-i18n="setup.paper">Хартија</label>
-            <div>
-              <select id="paper">
-                <option value="612x792">Letter (8,5 × 11 in)</option>
-                <option value="612x1008">Legal (8,5 × 14 in)</option>
-                <option value="792x1224">Tabloid (11 × 17 in)</option>
-                <option value="595.28x841.89">A4 (21 × 29,7 cm)</option>
-                <option value="419.53x595.28">A5 (14,8 × 21 cm)</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-row">
-            <span class="form-row-label" id="orientation-label" data-i18n="setup.orientation">Ориентација</span>
-            <div>
-              <div class="view-switch" role="radiogroup" aria-labelledby="orientation-label">
-                <label class="view-switch-option"><input type="radio" name="orientation" value="portrait" checked /><span data-i18n="setup.portrait">Портрет</span></label>
-                <label class="view-switch-option"><input type="radio" name="orientation" value="landscape" /><span data-i18n="setup.landscape">Пејзаж</span></label>
-              </div>
-            </div>
-          </div>
-          <div class="form-row">
-            <span class="form-row-label"><span data-i18n="setup.margins">Маргини</span>&nbsp;(in)</span>
-            <div class="margin-grid">
-              <label><span data-i18n="setup.top">Горе</span><input id="margin-top" class="field num" type="number" min="0" step="0.05" /></label>
-              <label><span data-i18n="setup.bottom">Долу</span><input id="margin-bottom" class="field num" type="number" min="0" step="0.05" /></label>
-              <label><span data-i18n="setup.left">Лево</span><input id="margin-left" class="field num" type="number" min="0" step="0.05" /></label>
-              <label><span data-i18n="setup.right">Десно</span><input id="margin-right" class="field num" type="number" min="0" step="0.05" /></label>
-            </div>
-          </div>
-        </div>
-        <p id="page-setup-error" class="field-error" role="alert" hidden></p>
-        <div class="modal-footer">
-          <button id="page-setup-cancel" class="btn-secondary" type="button" data-i18n="cancel">Откажи</button>
-          <button class="btn-primary" type="submit" data-i18n="save">Зачувај</button>
-        </div>
-      </form>
-    </div>
-
-    <!-- What opening a Word file had to change. -->
-    <div id="opened-overlay" class="modal-overlay">
-      <div id="opened" class="modal-box" role="dialog" aria-modal="true" aria-labelledby="opened-title" aria-describedby="opened-intro" hidden>
-        <div class="modal-header">
-          <h2 id="opened-title" class="modal-title" data-i18n="opened.title">Документот е отворен со измени</h2>
-          <button class="modal-close" type="button" data-close data-i18n-aria-label="close" aria-label="Затвори"><svg class="icon" aria-hidden="true"><use href="#i-x" /></svg></button>
-        </div>
-        <p id="opened-intro" class="modal-text" data-i18n="opened.intro">Некои работи од Word овде немаат соодветно место:</p>
-        <ul id="opened-list" class="modal-list"></ul>
-        <div class="modal-footer">
-          <button id="opened-undo" class="btn-secondary" type="button" data-i18n="opened.undo">Врати го претходниот</button>
-          <button class="btn-primary" type="button" data-close data-autofocus data-i18n="opened.keep">Продолжи</button>
-        </div>
-      </div>
-    </div>
+    <!-- Filled by the package: the outline, in the sidebar where there's room. -->
+    <nav id="outline"></nav>
 
     <script type="module" src="./main.js"></script>
   </body>

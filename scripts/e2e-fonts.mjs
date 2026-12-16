@@ -101,7 +101,20 @@ const kept = () => a.ev("window.kept.map((k) => k.name + ':' + k.families.join('
 
 // ── Part 1: the package ──
 await a.open(`${ORIGIN}/demo/minimal.html`);
-check("no Add font button without onAddFont", await a.ev("window.opendox.toolbar.control('font-add') === undefined"));
+check("no Add font button without a font library", await a.ev("window.opendox.toolbar.control('font-add') === undefined"));
+check("a font library brings the button", await a.ev(`(async () => {
+  const { createEditor } = await import("/packages/editor/dist/engine.js");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const made = await createEditor(host, { fontLibrary: { all: async () => [], add: async () => {} }, text: "x" });
+  const shown = made.toolbar.control("font-add") !== undefined;
+  made.destroy();
+  host.remove();
+  return shown;
+})()`));
+// Every part an editor adds to the page, to check that destroy takes them all away.
+const PARTS = ".opendox-toolbar, .opendox-comments, .opendox-outline, .opendox-link-bubble, .opendox-table-menu, .opendox-image-bar, .opendox-image-panel, .opendox-ui-overlay, .opendox-file-input, .opendox-tb-fonts";
+const partsBefore = await a.ev(`document.querySelectorAll(${JSON.stringify(PARTS)}).length`);
 
 await a.ev(`(async () => {
   const { createEditor, BUNDLED_FONTS } = await import("/packages/editor/dist/engine.js");
@@ -222,7 +235,8 @@ const extra = await a.ev(`(async () => {
 check("extraFonts: loaded and listed, bad ones skipped", JSON.stringify(extra.families) === '["Noto Serif"]' && extra.menu.filter((f) => f === "Noto Serif").length === 1, JSON.stringify(extra));
 
 await a.ev("window.second.destroy()");
-check("destroy: nothing left behind", await a.ev("!document.querySelector('.opendox-tb-fonts')"));
+const partsAfter = await a.ev(`document.querySelectorAll(${JSON.stringify(PARTS)}).length`);
+check("destroy: nothing left behind", partsAfter === partsBefore, `${partsBefore} -> ${partsAfter}`);
 check("no errors on the page", a.errors.length === 0, a.errors.join(" | "));
 
 // ── Part 2: the demo's font library ──

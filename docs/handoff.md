@@ -1,12 +1,13 @@
 # Handoff — what's next (2026-12-15)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D32) before changing anything. This file is the short version: where things stand, what to
+(D1–D33) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M25 are done: the v1 list (D26) is built. At the last stop everything was green
+Milestones M0–M26 are done: the v1 list (D26) is built, and since M26 (D33) the package ships
+the whole editor (`createEditor` turns every part on). At the last stop everything was green
 locally: `cargo test --workspace` (351 tests), clippy, fmt, every browser suite (400 checks)
 and `check:package`.
 `.github/workflows/ci.yml` runs the same on GitHub, plus the storage tests on real PostgreSQL
@@ -86,7 +87,9 @@ library through `extraFonts`, `view.addFont` and the toolbar's Add font button (
 The demo's library lives in IndexedDB and reaches other tabs. `npm run e2e:fonts`.
 
 The npm package (M24, D31) ships the wasm engine and fonts; `createEditor` from
-`@opendox/editor/engine` is the one-call setup (`demo/minimal.html` uses it). **0.1.0 is
+`@opendox/editor/engine` is the one-call setup of the complete editor (D33): `demo/minimal.html`
+shows its default look, and the demo (`demo/main.js`) is a thin page over it that restyles
+every part as eFakta. A new UI part belongs in `packages/editor/src`, never in the demo. **0.1.0 is
 published on npm** (2026-12-16, owner `bocaa77`, organisation `opendox`): versions are
 permanent, so every change ships as a new version (`npm version patch|minor`, then the owner
 runs `npm publish`, which needs their two-factor code). `npm run check:package` installs the

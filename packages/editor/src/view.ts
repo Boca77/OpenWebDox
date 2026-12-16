@@ -450,6 +450,7 @@ export class EditorView {
   private readonly selectionListeners: (() => void)[] = [];
   private readonly remoteListeners: (() => void)[] = [];
   private readonly fontListeners: (() => void)[] = [];
+  private readonly layoutListeners: (() => void)[] = [];
   private readonly fontFamilyList: string[] = [];
   private readonly input: HTMLTextAreaElement;
   /** The screen-reader layer, unless the app turned it off. */
@@ -562,6 +563,16 @@ export class EditorView {
     this.drawSelection();
   }
 
+  /** The element the pages are drawn in (the container the view was given). */
+  get element(): HTMLElement {
+    return this.container;
+  }
+
+  /** The zoom {@link setZoom} last set (1 = 100%). */
+  get zoom(): number {
+    return this.renderer.zoom;
+  }
+
   /** Current selection; `anchor === focus` when it's just a caret. */
   get selection(): { anchor: number; focus: number } {
     return { anchor: this.anchor, focus: this.focus };
@@ -570,14 +581,16 @@ export class EditorView {
   /**
    * Listens for local edits (`"edit"`), changes made elsewhere and applied with
    * {@link applyRemote} (`"remote"`), caret/selection moves (`"selection"`), or fonts added
-   * with {@link addFont} (`"fonts"`).
+   * with {@link addFont} (`"fonts"`), or pages laid out and drawn again for any reason, zoom
+   * and fonts arriving included (`"layout"`).
    */
-  on(event: "edit" | "remote" | "selection" | "fonts", listener: () => void): () => void {
+  on(event: "edit" | "remote" | "selection" | "fonts" | "layout", listener: () => void): () => void {
     const lists = {
       edit: this.editListeners,
       remote: this.remoteListeners,
       selection: this.selectionListeners,
       fonts: this.fontListeners,
+      layout: this.layoutListeners,
     };
     const list = lists[event];
     list.push(listener);
@@ -602,6 +615,7 @@ export class EditorView {
     this.remoteListeners.length = 0;
     this.selectionListeners.length = 0;
     this.fontListeners.length = 0;
+    this.layoutListeners.length = 0;
   }
 
   /** What the screen-reader layer needs from the view, reading the live selection. */
@@ -1285,6 +1299,7 @@ export class EditorView {
     this.drawSelection();
     this.screenReader?.changed();
     this.onUpdate?.({ layoutMs, render });
+    for (const l of this.layoutListeners) l();
   }
 
   /** Relayout after a local edit, and tell edit listeners. */

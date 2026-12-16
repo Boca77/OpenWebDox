@@ -11,17 +11,37 @@ caret stops, not bytes or UTF-16 units. **Lengths** are points (1/72 inch).
 
 | Export | |
 |---|---|
-| `createEditor(container, options?)` | Loads the engine and fonts, makes an `EditorView` and a `Toolbar`. Returns `{ editor, view, toolbar, fontsLoaded, destroy() }`. |
+| `createEditor(container, options?)` | Loads the engine and fonts and puts a complete editor in `container`: the `EditorView`, the `Toolbar` and every ready-made component below. Returns `{ editor, view, toolbar, comments, outline, pageSetup, imageTools, linkBubble, tableMenu, files, presence, collaboration, localCopy, fontLibrary, fontsLoaded, destroy() }` (parts switched off are `null`). |
 | `loadEngine(wasm?)` | Loads the WebAssembly once per page. Needed before `new Editor()` if you don't use `createEditor`. |
 | `Editor` | The engine: one document replica, layout, sync, import and export. |
 | `BUNDLED_FONTS` | URLs of the fonts in the package. |
 | `DEFAULT_FAMILIES` | `"Noto Sans, Noto Sans Arabic, Noto Emoji"`. |
 
-`createEditor` options: `toolbar` (an element, or `false`), `toolbarOptions`, `view` (see
-`EditorView`), `fonts` (URLs, replacing the bundled ones), `extraFonts` (your font library's
-fonts, added after the bundled ones and listed in the font menu: URLs or bytes; one that
-fails is skipped with a console warning), `startupFonts` (how many load before the editor
-shows, default 2), `family`, `size` (default 11), `text`, `wasm`.
+`createEditor` options:
+
+- **Look and language**: `language` (`"en"` or `"mk"`; default `"mk"` when the page's `lang`
+  is Macedonian: every label and the screen-reader layer), `strings` (over the language's),
+  `locale` (numbers and dates), `classes` (`UiClasses`: extra classes for the components'
+  shared parts), `idPrefix` (ids for every part; leave it out for none), `theme` (`false`: no
+  default look).
+- **Parts**, each on by default; `false` turns one off: `comments` (or `{ author, colorOf,
+  host, formatTime }`), `outline` (or `{ host }`: your sidebar instead of the floating
+  column), `pageSetup` (or `{ papers }`), `imageTools` (or `{ panelTop }`), `linkBubble`,
+  `tableMenu`, `files` (Open and Download; or `{ title, fileName, onOpened }`), `zoom` (or the
+  zooms to offer).
+- **Fonts**: `fonts` (URLs, replacing the bundled ones), `startupFonts` (how many load before
+  the editor shows, default 2), `extraFonts` (URLs or bytes, added after the bundled ones and
+  listed in the font menu; one that fails is skipped with a console warning), `fontLibrary`
+  (your `FontLibrary`: loaded at start, and the Add font button keeps new fonts there; no
+  library, no button), `fallbackFonts` (`{ family, url, needs }`: fetched only when the
+  document has characters in `needs` that nothing loaded can draw), `family`, `size`
+  (default 11).
+- **Content and sync**: `text`, `prepare(editor)` (builds the starting document before it
+  shows; not undoable), `offline` (a document id: keep a `LocalCopy` on this device),
+  `collaborate` (`{ url, name, color?, token? }`: connect with `Collaboration`), `presence`
+  (where people, sync and saved state show: default the end of the toolbar, or `false`).
+- `toolbar` (an element, or `false`), `toolbarOptions` (over what `createEditor` sets), `view`
+  (see `EditorView`), `wasm`.
 
 ### `Editor` (selected)
 
@@ -51,7 +71,8 @@ The view calls most of `Editor` for you. What apps call directly:
 | `selection` | `{ anchor, focus }`; equal for a caret. |
 | `setSelection(anchor, focus)`, `goTo(pos)` | Select; move the caret there and scroll to it. |
 | `formatState()` | Everything a toolbar shows: character and paragraph formats, region, undo state. |
-| `on("edit" \| "remote" \| "selection", fn)` | Listen; returns a function that stops listening. |
+| `on("edit" \| "remote" \| "selection" \| "fonts" \| "layout", fn)` | Listen; returns a function that stops listening. `"layout"`: pages laid out and drawn again for any reason (zoom, fonts arriving, remote edits). |
+| `element`, `zoom` | The element the pages are in; the zoom `setZoom` last set. |
 | `onUpdate`, `onSelectionChange` | Single callbacks, for timings and toolbars. |
 | `onLinkRequest`, `onCommentRequest` | Ctrl+K and Ctrl+Alt+M: open your link or comment box. |
 | `readOnly`, `setReadOnly(on)` | View-only: moving, selecting and copying still work. |
@@ -137,8 +158,41 @@ users before keeping it.
 
 Options: `strings` (over `TOOLBAR_STRINGS`), `locale`, `fonts`, `sizes`, `defaultSize`,
 `colors`, `idPrefix`, `classes` (every part, see `ToolbarClasses`), `theme` (`false` for no
-default look), `onComment` and `onPageSetup` (show those buttons), `onAddFont` (shows Add
-font; see Fonts), `onImageError`.
+default look), `onOpen`, `onDownload(format)`, `onComment` and `onPageSetup` (show those
+buttons), `zoom` (`true` or the zooms: shows the zoom menu), `onAddFont` (shows Add font; see
+Fonts), `onImageError`. On a view-only document every control is disabled except Download and
+zoom.
+
+## Ready-made components
+
+`createEditor` makes all of these; apps that build the view themselves can make any of them.
+Each takes `{ classes, idPrefix, theme, language, strings }` (see `createEditor`) plus its own
+options, and has `destroy()`. They use only the view's public methods.
+
+| Component | |
+|---|---|
+| `new Comments(view, editor, options?)` | Cards beside the first page at their text's height, never overlapping; a drawer at the bottom right where there's no room (or a side panel is open). New comment (`start()`, Ctrl+Alt+M, the toolbar's button) on the selection or the word at the caret; reply, resolve, delete. Options: `author` (a name or a function), `colorOf`, `host`, `locale`, `formatTime`. |
+| `new Outline(view, options?)` | Titles and headings, the caret's one marked; a click goes there. Floats left of the pages where there's room, or fills `host`. |
+| `new PageSetup(view, options?)` | The Page setup dialog (paper, orientation, margins in inches); `open()`, `trigger`. Options: `papers` (default `PAPER_SIZES`), `locale`. |
+| `new ImageTools(view, options?)` | The bar under a selected picture (wrapping, options, delete) and the Image options panel (size, rotation, wrapping, position, recolour, adjustments, alt text); `openPanel()`, `closePanel()`. Option: `panelTop()`. |
+| `new LinkBubble(view, editor, options?)` | Under a link at the caret: where it goes, Edit (`onEdit`) and Remove. |
+| `new TableMenu(view, options?)` | Right-click in a table: insert and delete rows and columns, delete the table. |
+| `new DocumentFiles(view, editor, options?)` | `open()` (asks for a Word file), `openFile(file)`, `download("pdf" \| "docx")`; lists what Word had that couldn't be kept, and says why a file can't be opened. Options: `title`, `fileName`, `ready`, `onOpened`. |
+| `new Presence(host, options?)` | People on the document and the connection state (`collaboration`, `name`, `color`), and whether this device's copy is saved (`localCopy`). |
+| `openBrowserFontLibrary(name?)` | A `FontLibrary` in this browser (IndexedDB, shared between tabs). For demos: nobody else sees its fonts (D32). |
+
+`FontLibrary` is `{ all(), add(font), onAdded?(fn) }`: your server's library implements it.
+
+**Strings**: `EDITOR_STRINGS` (English: the toolbar's `TOOLBAR_STRINGS` plus `UI_STRINGS`),
+`EDITOR_STRINGS_MK` (Macedonian, every key), `ACCESSIBILITY_MK` (the screen-reader layer in
+Macedonian), `stringsFor(language, own?)`.
+
+**Look**: every part has its own `opendox-*` class. The default look is injected at zero
+specificity, so any app rule wins, and reads `--opendox-accent`, `--opendox-ui-font`,
+`--opendox-ui-surface`, `--opendox-ui-text`, `--opendox-ui-muted`, `--opendox-ui-line`,
+`--opendox-ui-hover`, `--opendox-ui-danger` and `--opendox-sticky-top` (where the floating
+outline stops under a sticky header). With `theme: false` only the rules the parts need to
+work are injected (closed things stay closed, popups are placed).
 
 ## `Collaboration`
 

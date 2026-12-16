@@ -110,7 +110,7 @@ const text = () => ev("window.opendox.editor.text()");
 const toast = () => ev("document.querySelector('.toast')?.textContent ?? ''");
 
 // 1. A file saved by Word: no changes needed, so only a short message.
-check("open button", await ev("document.getElementById('open-docx').textContent.trim() === 'Open'"));
+check("open button", await ev("document.getElementById('open-docx').getAttribute('aria-label') === 'Open a Word file'"));
 const before = await text();
 await open(resolve("crates/opendox-import/tests/files/word.docx"));
 const opened = await text();
@@ -160,10 +160,10 @@ check("an old or locked file", (await toast()).startsWith("This is an old .doc f
 
 // 5. Every change and error has its words in both languages.
 const missing = await ev(`(async () => {
-  const { STRINGS } = await import("/demo/i18n.js");
+  const { EDITOR_STRINGS: en, EDITOR_STRINGS_MK: mk } = await import("/packages/editor/dist/strings.js");
   const keys = ["tracked-changes","hidden-text","equations","shapes","text-boxes","pictures","picture-placement","merged-cells","nested-tables","shading","line-heights","tab-stops","text-effects","numbering","sections","header-variants","endnotes","symbols"].map((k) => "opened." + k)
     .concat(["not-docx","old-or-encrypted","damaged","too-large"].map((k) => "open." + k));
-  return keys.filter((k) => !STRINGS.mk[k] || !STRINGS.en[k]); })()`);
+  return keys.filter((k) => !mk[k] || !en[k]); })()`);
 check("words for everything", missing.length === 0, JSON.stringify(missing));
 
 // 6. Our own export opens the same.

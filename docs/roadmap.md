@@ -362,6 +362,22 @@ family added later used from then on.
 - D32. `view.addFont`, `fontFamilies`, `fontFamilyNames`, the `"fonts"` event, `FontError`,
   `Toolbar` `onAddFont`, `createEditor` `extraFonts`.
 
+## M26 — The whole editor in the package, on by default ✅
+Comments, the outline, page setup, picture tools, the link bubble, the table menu, Open and
+Download, zoom, people and sync state, fallback fonts and the browser font library moved from
+the demo into `@opendox/editor`; `createEditor` turns them all on. The demo is now a thin page
+over `createEditor` that restyles the parts as eFakta (`classes`, `theme: false`); `minimal.html`
+shows the default look. Every browser suite runs against the package's parts: `e2e:comments`
+(cards level with their text, never overlapping), `e2e:images` (bar, wrap menu, panel),
+`e2e:pages` (the dialog), `e2e:formats` (link bubble, outline), `e2e` (table menu, exports),
+`e2e:import` (Open, the list of changes, refusals in both languages), `e2e:toolbar` (the parts
+are there out of the box and go when switched off; view-only keeps Download and zoom),
+`e2e:fonts` (no Add font without a library; destroy leaves nothing behind), `check:package`.
+- D33. `Comments`, `Outline`, `PageSetup`, `ImageTools`, `LinkBubble`, `TableMenu`,
+  `DocumentFiles`, `Presence`, `openBrowserFontLibrary`, `EDITOR_STRINGS(_MK)`,
+  `ACCESSIBILITY_MK`; the view's `"layout"` event, `element`, `zoom`; `Toolbar` `onOpen`,
+  `onDownload`, `zoom`. `Collaboration` now type-checks with the bundled `Editor`.
+
 ## Known debt
 - Fonts: WOFF/WOFF2 web fonts are refused rather than unpacked. A font the app's library
   removes stays in editors already open until they reload. The server's PDF export reads its

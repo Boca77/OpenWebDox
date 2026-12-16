@@ -1,7 +1,12 @@
 import type { EditorView, RemoteSelection } from "./view.js";
 
-/** Bytes from the engine: always a fresh copy out of wasm memory, never shared. */
-type Bytes = Uint8Array<ArrayBuffer>;
+/**
+ * Bytes from the engine: always a fresh copy out of wasm memory, never shared, though the
+ * wasm bindings type them loosely (so the bundled `Editor` fits).
+ */
+type Bytes = Uint8Array;
+/** What the engine's bytes really are, as `WebSocket.send` wants them. */
+const sendable = (b: Bytes) => b as Uint8Array<ArrayBuffer>;
 
 /** What `Collaboration` needs from the engine. The wasm `Editor` implements it. */
 export interface SyncEngine {
@@ -125,7 +130,7 @@ export class Collaboration {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     this.setState("connecting");
-    ws.onopen = () => ws.send(this.engine.sync_connect());
+    ws.onopen = () => ws.send(sendable(this.engine.sync_connect()));
     ws.onmessage = (e) => this.receive(new Uint8Array(e.data as ArrayBuffer));
     ws.onclose = () => {
       if (this.ws !== ws) return;
@@ -181,7 +186,7 @@ export class Collaboration {
   private flush(): void {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    for (let m = this.engine.sync_flush(); m; m = this.engine.sync_flush()) ws.send(m);
+    for (let m = this.engine.sync_flush(); m; m = this.engine.sync_flush()) ws.send(sendable(m));
   }
 
   private schedulePresence(): void {
@@ -201,7 +206,7 @@ export class Collaboration {
     if (key === this.lastPresence) return;
     // Edits first, so others have the text this caret points into.
     this.flush();
-    ws.send(this.engine.sync_presence(this.user.name, this.user.color, anchor, focus, true));
+    ws.send(sendable(this.engine.sync_presence(this.user.name, this.user.color, anchor, focus, true)));
     this.lastPresence = key;
   }
 

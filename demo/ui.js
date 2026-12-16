@@ -1,5 +1,5 @@
-// Small UI pieces from the eFakta design system: icons from the page's sprite, selects drawn as
-// eFakta menus, the modal, menus driven by arrow keys, and the toast.
+// Selects drawn as eFakta menus, with icons from the page's sprite. Everything else the page
+// shows comes from the editor package.
 
 /** An icon from the sprite in index.html (Lucide-style, 24 × 24, stroke 2). */
 export function icon(name, className = "icon") {
@@ -155,85 +155,4 @@ export function enhanceSelect(select, className = "") {
   addEventListener("scroll", () => close(false), { passive: true });
   sync();
   return button;
-}
-
-/**
- * Arrow keys, Home and End move through a menu's items; Escape calls `onEscape`. Disabled
- * items are skipped.
- */
-export function menuKeys(menu, itemSelector, onEscape) {
-  menu.addEventListener("keydown", (e) => {
-    const items = [...menu.querySelectorAll(itemSelector)].filter((b) => !b.disabled);
-    const i = items.indexOf(document.activeElement);
-    let next;
-    if (e.key === "ArrowDown") next = items[(i + 1) % items.length];
-    else if (e.key === "ArrowUp") next = items[(i - 1 + items.length) % items.length];
-    else if (e.key === "Home") next = items[0];
-    else if (e.key === "End") next = items.at(-1);
-    else if (e.key === "Escape") {
-      e.preventDefault();
-      onEscape();
-      return;
-    } else return;
-    e.preventDefault();
-    next?.focus();
-  });
-}
-
-/**
- * A modal: `box` (hidden until opened) inside `overlay`. Escape, the backdrop or a close button
- * closes it; the rest of the page is inert meanwhile, and focus goes back to the opener.
- */
-export function modal(overlay, box) {
-  let opener = null;
-  const background = () => [...document.body.children].filter((el) => el !== overlay && el.tagName !== "SCRIPT");
-  const api = {
-    isOpen: () => !box.hidden,
-    open(focus) {
-      opener = document.activeElement;
-      box.hidden = false;
-      for (const el of background()) el.inert = true;
-      document.body.classList.add("modal-open");
-      (focus ?? box.querySelector("[data-autofocus]"))?.focus();
-    },
-    close(refocus = true) {
-      if (box.hidden) return;
-      box.hidden = true;
-      for (const el of background()) el.inert = false;
-      document.body.classList.remove("modal-open");
-      if (refocus) opener?.focus?.();
-    },
-  };
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      api.close();
-    }
-  });
-  // Only a press that starts and ends on the backdrop closes: dragging a text selection out of
-  // the box mustn't.
-  let downOnBackdrop = false;
-  overlay.addEventListener("pointerdown", (e) => {
-    downOnBackdrop = e.target === overlay;
-  });
-  overlay.addEventListener("click", (e) => {
-    if (downOnBackdrop && e.target === overlay) api.close();
-    downOnBackdrop = false;
-  });
-  for (const b of box.querySelectorAll("[data-close]")) b.addEventListener("click", () => api.close());
-  return api;
-}
-
-let toastTimer = 0;
-/** A short message at the bottom centre. `tone`: "success" or "danger" picks the icon. */
-export function toast(message, tone = "success") {
-  document.querySelector(".toast")?.remove();
-  const el = document.createElement("div");
-  el.className = `toast toast--${tone}`;
-  el.setAttribute("role", tone === "danger" ? "alert" : "status");
-  el.innerHTML = icon(tone === "danger" ? "circle-alert" : "circle-check");
-  el.append(message);
-  document.body.append(el);
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.remove(), 4000);
 }
