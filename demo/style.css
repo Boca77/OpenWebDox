@@ -809,7 +809,8 @@ textarea.field {
   /* "safe": a page wider than the window starts at its left edge instead of off-screen. */
   align-items: safe center;
   gap: 1.5rem;
-  padding: 1.5rem;
+  /* Room under the last page, so its foot isn't pressed against the window's edge. */
+  padding: 1.5rem 1.5rem 8rem;
 }
 .opendox-page {
   box-shadow: var(--shadow-paper);
@@ -1168,6 +1169,20 @@ textarea.field {
   color: var(--accent);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── "3 of 12" beside the scrollbar while the pages scroll ── */
+#page-counter {
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1rem;
+  color: var(--ink);
+  white-space: nowrap;
+  background: var(--overlay);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-pop);
 }
 
 /* ── Table right-click menu ── */

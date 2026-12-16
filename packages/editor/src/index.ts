@@ -39,6 +39,8 @@ export { Outline } from "./outline.js";
 export type { OutlineOptions } from "./outline.js";
 export { LinkBubble } from "./link-bubble.js";
 export type { LinkBubbleEngine, LinkBubbleOptions } from "./link-bubble.js";
+export { PageCounter } from "./page-counter.js";
+export type { PageCounterOptions } from "./page-counter.js";
 export { TableMenu } from "./table-menu.js";
 export type { TableMenuOptions } from "./table-menu.js";
 export { PageSetup, PAPER_SIZES } from "./page-setup.js";

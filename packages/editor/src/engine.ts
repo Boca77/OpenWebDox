@@ -13,6 +13,7 @@ import { DocumentFiles, type DocumentFilesOptions } from "./files.js";
 import type { FontLibrary } from "./font-library.js";
 import { ImageTools } from "./image-tools.js";
 import { LinkBubble } from "./link-bubble.js";
+import { PageCounter } from "./page-counter.js";
 import { LocalCopy } from "./offline.js";
 import { Outline } from "./outline.js";
 import { PageSetup, type PaperSize } from "./page-setup.js";
@@ -111,6 +112,8 @@ export interface CreateEditorOptions {
   imageTools?: Part<{ panelTop?: () => number; units?: "in" | "cm" }>;
   /** The bubble under a link at the caret (default on). */
   linkBubble?: boolean;
+  /** "3 of 12" beside the scrollbar while the pages scroll (default on). */
+  pageCounter?: boolean;
   /** Row and column commands on right-click in a table (default on). */
   tableMenu?: boolean;
   /** Open a Word file and Download as PDF or Word, in the toolbar (default on). */
@@ -172,6 +175,7 @@ export interface CreatedEditor {
   pageSetup: PageSetup | null;
   imageTools: ImageTools | null;
   linkBubble: LinkBubble | null;
+  pageCounter: PageCounter | null;
   tableMenu: TableMenu | null;
   files: DocumentFiles | null;
   presence: Presence | null;
@@ -299,6 +303,7 @@ export async function createEditor(container: HTMLElement, options: CreateEditor
           onEdit: toolbar ? () => toolbar?.openLinkEditor() : undefined,
           editing: () => toolbar?.linkEditorOpen ?? false,
         });
+  const pageCounter = options.pageCounter === false ? null : new PageCounter(view, shared);
 
   let collaboration: Collaboration | null = null;
   const collab = options.collaborate;
@@ -378,6 +383,7 @@ export async function createEditor(container: HTMLElement, options: CreateEditor
     pageSetup,
     imageTools,
     linkBubble,
+    pageCounter,
     tableMenu,
     files,
     presence,
@@ -390,7 +396,7 @@ export async function createEditor(container: HTMLElement, options: CreateEditor
       stopLibrary?.();
       for (const stop of stopFallback) stop();
       collaboration?.disconnect();
-      for (const part of [presence, linkBubble, imageTools, toolbar, files, tableMenu, pageSetup, outline, comments]) part?.destroy();
+      for (const part of [presence, pageCounter, linkBubble, imageTools, toolbar, files, tableMenu, pageSetup, outline, comments]) part?.destroy();
       kit.dispose();
       if (toolbarHost && !options.toolbar) toolbarHost.remove();
       view.destroy();

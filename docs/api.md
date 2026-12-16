@@ -11,7 +11,7 @@ caret stops, not bytes or UTF-16 units. **Lengths** are points (1/72 inch).
 
 | Export | |
 |---|---|
-| `createEditor(container, options?)` | Loads the engine and fonts and puts a complete editor in `container`: the `EditorView`, the `Toolbar` and every ready-made component below. Returns `{ editor, view, toolbar, comments, outline, pageSetup, imageTools, linkBubble, tableMenu, files, presence, collaboration, localCopy, fontLibrary, fontsLoaded, destroy() }` (parts switched off are `null`). |
+| `createEditor(container, options?)` | Loads the engine and fonts and puts a complete editor in `container`: the `EditorView`, the `Toolbar` and every ready-made component below. Returns `{ editor, view, toolbar, comments, outline, pageSetup, imageTools, linkBubble, tableMenu, pageCounter, files, presence, collaboration, localCopy, fontLibrary, fontsLoaded, destroy() }` (parts switched off are `null`). |
 | `loadEngine(wasm?)` | Loads the WebAssembly once per page. Needed before `new Editor()` if you don't use `createEditor`. |
 | `Editor` | The engine: one document replica, layout, sync, import and export. |
 | `BUNDLED_FONTS` | URLs of the fonts in the package. |
@@ -27,7 +27,7 @@ caret stops, not bytes or UTF-16 units. **Lengths** are points (1/72 inch).
 - **Parts**, each on by default; `false` turns one off: `comments` (or `{ author, colorOf,
   host, formatTime }`), `outline` (or `{ host }`: your sidebar instead of the floating
   column), `pageSetup` (or `{ papers, units }`), `imageTools` (or `{ panelTop, units }`), `linkBubble`,
-  `tableMenu`, `files` (Open and Download; or `{ title, fileName, onOpened }`), `zoom` (or the
+  `tableMenu`, `pageCounter`, `files` (Open and Download; or `{ title, fileName, onOpened }`), `zoom` (or the
   zooms to offer).
 - **Fonts**: `fonts` (URLs, replacing the bundled ones), `startupFonts` (how many load before
   the editor shows, default 2), `extraFonts` (URLs or bytes, added after the bundled ones and
@@ -177,6 +177,7 @@ options, and has `destroy()`. They use only the view's public methods.
 | `new ImageTools(view, options?)` | The bar under a selected picture (wrapping, options, delete) and the Image options panel (size, rotation, wrapping, position, recolour, adjustments, alt text); `openPanel()`, `closePanel()`. Options: `panelTop()`, `units` (`"in"` or `"cm"`; default centimetres in Macedonian, else inches). |
 | `new LinkBubble(view, editor, options?)` | Under a link at the caret: where it goes, Edit (`onEdit`) and Remove. |
 | `new TableMenu(view, options?)` | Right-click in a table: insert and delete rows and columns, delete the table. |
+| `new PageCounter(view, options?)` | "3 of 12" beside the scrollbar while the pages scroll, gone a moment after they stop (`linger`, default 1000 ms); hidden for a one-page document. The page is the one in the middle of the window. Screen readers skip it. |
 | `new DocumentFiles(view, editor, options?)` | `open()` (asks for a Word file), `openFile(file)`, `download("pdf" \| "docx")`; lists what Word had that couldn't be kept, and says why a file can't be opened. Options: `title`, `fileName`, `ready`, `onOpened`. |
 | `new Presence(host, options?)` | People on the document and the connection state (`collaboration`, `name`, `color`), and whether this device's copy is saved (`localCopy`). |
 | `openBrowserFontLibrary(name?)` | A `FontLibrary` in this browser (IndexedDB, shared between tabs). For demos: nobody else sees its fonts (D32). |

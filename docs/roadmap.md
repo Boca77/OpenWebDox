@@ -387,6 +387,11 @@ are there out of the box and go when switched off; view-only keeps Download and 
   whole, whichever way it was dragged (D34; `e2e` checks drag, highlight, copy, bold, delete
   and one-step undo; layout test `cell_boxes_cover_whole_cells`). Dragging up one column used
   to select the other columns' cells too.
+- 0.2.3: a drag held at the top or bottom edge of the pages' scroll area scrolls them, so a
+  selection reaches across pages; a sticky header over the pages counts as the edge (`e2e`
+  step 22). A page counter ("3 of 12", `PageCounter`, `pageCounter: false` turns it off)
+  shows beside the scrollbar while the pages scroll (`e2e`, `e2e:toolbar`). The demo pages
+  leave 8rem under the last page.
 
 ## Known debt
 - Fonts: WOFF/WOFF2 web fonts are refused rather than unpacked. A font the app's library

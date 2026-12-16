@@ -458,6 +458,9 @@ const BASE = `
 .opendox-comments.opendox-drawer { position: fixed; z-index: 30; }
 .opendox-comments.opendox-drawer .opendox-comment { position: static; }
 .opendox-outline-float { position: absolute; z-index: 3; }
+.opendox-page-counter { position: fixed; z-index: 40; pointer-events: none; opacity: 0; transition: opacity 160ms cubic-bezier(0.2, 0, 0, 1); }
+.opendox-page-counter.opendox-shown { opacity: 1; transition-duration: 60ms; }
+@media (prefers-reduced-motion: reduce) { .opendox-page-counter { transition: none; } }
 .opendox-ui-visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -591,6 +594,14 @@ const LOOK = `
 :where(.opendox-outline li button:hover) { background: var(--opendox-ui-hover, #eef1f6); }
 :where(.opendox-outline li button[aria-current="true"]) {
   color: var(--opendox-accent, #2f5bd3); background: color-mix(in srgb, var(--opendox-accent, #2f5bd3) 10%, transparent);
+}
+
+/* Page counter beside the scrollbar */
+:where(.opendox-page-counter) {
+  padding: 4px 10px; border-radius: 6px; white-space: nowrap;
+  font: 500 12px/16px var(--opendox-ui-font, system-ui), sans-serif; font-variant-numeric: tabular-nums;
+  color: var(--opendox-ui-text, #1d2129); background: var(--opendox-ui-surface, #fff);
+  border: 1px solid var(--opendox-ui-line, #d5d9e0); box-shadow: 0 4px 12px rgb(30 41 59 / 0.12);
 }
 
 /* Link bubble */

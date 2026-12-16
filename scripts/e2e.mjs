@@ -328,6 +328,39 @@ check("PDF export", exported.pdfHead === "%PDF-" && exported.pdfPages === export
 check(".docx export is a zip", exported.docxHead === "PK", JSON.stringify(exported));
 check("export buttons present", await ev("!!document.getElementById('export-pdf') && !!document.getElementById('export-docx')"));
 
+// 22. A drag held at the window's bottom edge scrolls the pages and carries the selection onto
+// a later page; held over the sticky header it scrolls back. The page counter shows while the
+// pages scroll and fades after; there's room under the last page.
+await ev("scrollTo(0, 0)");
+const [dx, dy] = await clientOf(12);
+const winH = await ev("innerHeight");
+await mouse("mousePressed", dx, dy);
+await mouse("mouseMoved", dx, winH - 40);
+await mouse("mouseMoved", dx, winH - 4);
+await sleep(1500);
+const heldDown = await ev("Math.round(scrollY)");
+const dragSel = await sel();
+const focusPage = await ev(`window.opendox.editor.caret_rect(${dragSel[1]}, false)[0]`);
+check("drag at the bottom edge scrolls the pages", heldDown > 300, String(heldDown));
+check("the selection follows onto a later page", dragSel[0] === 12 && focusPage >= 1, JSON.stringify([dragSel, focusPage]));
+check("page counter shows while the pages scroll",
+  await ev("(() => { const c = document.querySelector('.opendox-page-counter'); return getComputedStyle(c).opacity === '1' && / од | of /.test(c.textContent); })()"),
+  await ev("document.querySelector('.opendox-page-counter')?.outerHTML ?? 'none'"));
+await mouse("mouseMoved", dx, 30);
+await sleep(1500);
+const heldUp = await ev("Math.round(scrollY)");
+check("drag over the header scrolls back up", heldUp < heldDown - 300, `${heldDown} -> ${heldUp}`);
+await mouse("mouseReleased", dx, 30, 0);
+const stopped = await ev("Math.round(scrollY)");
+await sleep(300);
+check("scrolling stops on release", stopped === (await ev("Math.round(scrollY)")));
+await sleep(1200);
+check("page counter fades when the pages stop", (await ev("getComputedStyle(document.querySelector('.opendox-page-counter')).opacity")) === "0");
+await ev("scrollTo(0, document.documentElement.scrollHeight)");
+const under = await ev(`(() => { const ps = window.opendox.view.renderer.pages; return Math.round(document.documentElement.scrollHeight - (ps[ps.length - 1].getBoundingClientRect().bottom + scrollY)); })()`);
+check("room under the last page", under >= 100, String(under));
+await ev("scrollTo(0, 0)");
+
 // 10. Typing latency on a 3-page document.
 const t = await ev(`(async () => { const v = window.opendox.view; const times = [];
   for (let i = 0; i < 20; i++) { const t0 = performance.now(); v.insertText('a'); times.push(performance.now() - t0); }

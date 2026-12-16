@@ -372,6 +372,21 @@ function wordKey(e: KeyboardEvent): boolean {
   return /Mac|iPhone|iPad/.test(navigator.platform) ? e.altKey && !e.metaKey : e.ctrlKey;
 }
 
+/** How near the edge of the visible pages (CSS px) a drag starts scrolling, and its top speed per frame. */
+const AUTO_SCROLL_EDGE = 24;
+const AUTO_SCROLL_MAX = 40;
+/** How far in from the scroller's edges to look for a header or toolbar drawn over the pages. */
+const PROBE_LIMIT = 400;
+
+/** The element that scrolls the pages: the nearest scrolling ancestor, else the document. */
+export function scrollerOf(el: HTMLElement): HTMLElement {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+}
+
 const STYLE_ID = "opendox-editor-style";
 /*
  * Apps theme the editor with these custom properties (defaults in brackets):
@@ -469,6 +484,12 @@ export class EditorView {
   private goalX: number | null = null;
   private composing = false;
   private dragging = false;
+  /**
+   * While a drag holds the pointer at (or past) the top or bottom of where the pages are
+   * seen, the pages scroll and the selection follows, so it can reach another page.
+   * `band` is that visible stretch, worked out once per drag.
+   */
+  private autoScroll: { scroller: HTMLElement; band: [number, number]; x: number; y: number; frame: number } | null = null;
   /** The selection when the pointer went down, for saying what a click or drag changed. */
   private pressedAt: { anchor: number; focus: number } | null = null;
   /** The last press, to count double and triple clicks. */
@@ -520,6 +541,7 @@ export class EditorView {
       "pointercancel",
       () => {
         this.dragging = false;
+        this.stopAutoScroll();
         this.gesture = null;
         this.drawSelection();
       },
@@ -611,6 +633,7 @@ export class EditorView {
    */
   destroy(): void {
     this.abort.abort();
+    this.stopAutoScroll();
     this.screenReader?.destroy();
     this.renderer.destroy();
     this.input.remove();
@@ -1449,14 +1472,75 @@ export class EditorView {
       return;
     }
     if (!this.dragging) return;
-    const hit = this.hitAt(e.clientX, e.clientY);
+    this.followPointer(e.clientX, e.clientY);
+    const [top, bottom] = this.autoScroll!.band;
+    const hit = this.hitAt(e.clientX, Math.min(Math.max(e.clientY, top + 1), bottom - 1));
     if (hit) this.setCaret(hit[0], hit[1] === 1, true);
+  }
+
+  /** Starts or keeps the drag's scrolling when the pointer is at the edge of the view. */
+  private followPointer(x: number, y: number): void {
+    if (!this.autoScroll) {
+      const scroller = scrollerOf(this.container);
+      this.autoScroll = { scroller, band: this.visibleBand(scroller), x, y, frame: 0 };
+    }
+    const a = this.autoScroll;
+    a.x = x;
+    a.y = y;
+    if (!a.frame) a.frame = requestAnimationFrame(this.autoScrollStep);
+  }
+
+  /** One frame of scrolling during a drag: faster the further past the edge the pointer is. */
+  private readonly autoScrollStep = (): void => {
+    const a = this.autoScroll;
+    if (!a) return;
+    a.frame = 0;
+    const [top, bottom] = a.band;
+    const over = a.y < top + AUTO_SCROLL_EDGE ? a.y - (top + AUTO_SCROLL_EDGE) : a.y > bottom - AUTO_SCROLL_EDGE ? a.y - (bottom - AUTO_SCROLL_EDGE) : 0;
+    if (over === 0) return;
+    const step = Math.sign(over) * Math.min(AUTO_SCROLL_MAX, Math.max(2, Math.abs(over) / 3));
+    const before = a.scroller.scrollTop;
+    a.scroller.scrollTop += step;
+    if (a.scroller.scrollTop === before) return;
+    // The selection ends at the edge of what's seen, not under a header drawn over it.
+    const hit = this.hitAt(a.x, Math.min(Math.max(a.y, top + 1), bottom - 1));
+    if (hit) this.setCaret(hit[0], hit[1] === 1, true);
+    a.frame = requestAnimationFrame(this.autoScrollStep);
+  };
+
+  private stopAutoScroll(): void {
+    if (this.autoScroll?.frame) cancelAnimationFrame(this.autoScroll.frame);
+    this.autoScroll = null;
+  }
+
+  /**
+   * Where the pages can be seen, top and bottom in client pixels: the scroller's box within
+   * the window, less anything drawn over its edges (an app's sticky header or toolbar).
+   */
+  private visibleBand(scroller: HTMLElement): [number, number] {
+    const whole = scroller === document.scrollingElement;
+    const box = whole ? { top: 0, bottom: innerHeight } : scroller.getBoundingClientRect();
+    let top = Math.max(0, box.top);
+    let bottom = Math.min(innerHeight, box.bottom);
+    const r = this.container.getBoundingClientRect();
+    const x = Math.min(Math.max((r.left + r.right) / 2, 0), innerWidth - 1);
+    // Something of the editor's, or the area it sits in, means the pages show through there.
+    const clear = (y: number): boolean => {
+      const el = document.elementFromPoint(x, y);
+      return !!el && (this.container.contains(el) || el.contains(this.container));
+    };
+    const limit = Math.min(top + PROBE_LIMIT, bottom);
+    while (top < limit && !clear(top)) top += 4;
+    const floor = Math.max(bottom - PROBE_LIMIT, top);
+    while (bottom > floor && !clear(bottom - 1)) bottom -= 4;
+    return [top, bottom];
   }
 
   private onPointerUp(e: PointerEvent): void {
     if (this.dragging && this.pressedAt) this.screenReader?.moved("line", this.pressedAt);
     this.pressedAt = null;
     this.dragging = false;
+    this.stopAutoScroll();
     const g = this.gesture;
     if (!g) return;
     this.gesture = null;

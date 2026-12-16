@@ -172,6 +172,11 @@ await ev("window.opendox.view.toggleItalic()");
 check("…and the other keeps working", await ev(`window.opendox.toolbar.control("italic").getAttribute("aria-pressed") === String(window.opendox.view.formatState().italic)`));
 check("…with Ctrl+K still its own", await ev("typeof window.opendox.view.onLinkRequest === 'function'"));
 
+// 5. The page counter wears the default look: a box, hidden until the pages scroll.
+check("page counter has the default look, hidden at rest", await ev(`(() => {
+  const c = document.querySelector(".opendox-page-counter"); if (!c) return false; const s = getComputedStyle(c);
+  return s.position === "fixed" && s.opacity === "0" && s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.borderRadius !== "0px" && c.getAttribute("aria-hidden") === "true"; })()`));
+
 if (OUT) {
   await ev(`document.getElementById("second").remove()`);
   await clickOn(control("color-trigger"));
