@@ -383,6 +383,10 @@ are there out of the box and go when switched off; view-only keeps Download and 
   comment column and outline at its first layout there (`e2e:toolbar`); before, they were
   silently left out. The floating outline counts its room from the editor's own area, so an
   app's sidebar never covers it (`e2e:toolbar`).
+- 0.2.2: a selection between cells of a table is the block of cells it spans, highlighted
+  whole, whichever way it was dragged (D34; `e2e` checks drag, highlight, copy, bold, delete
+  and one-step undo; layout test `cell_boxes_cover_whole_cells`). Dragging up one column used
+  to select the other columns' cells too.
 
 ## Known debt
 - Fonts: WOFF/WOFF2 web fonts are refused rather than unpacked. A font the app's library

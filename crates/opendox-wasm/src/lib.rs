@@ -63,6 +63,9 @@ pub struct Editor {
     /// Where the last typing-like edit left the caret; typing on from there joins its undo
     /// step.
     last_edit_end: Option<usize>,
+    /// Between `begin_group` and `end_group`: whether the group's first edit is made, so the
+    /// rest join its undo step.
+    group: Option<bool>,
     /// A format chosen with nothing selected (Ctrl+B at a caret), applied to the next text
     /// typed at that position.
     pending: Option<(usize, CharFormat)>,
@@ -118,6 +121,7 @@ impl Editor {
             sync_reply: None,
             history,
             last_edit_end: None,
+            group: None,
             pending: None,
             symbol_font: None,
             formats: Vec::new(),
@@ -831,6 +835,36 @@ impl Editor {
             t.rows() as u32,
             t.columns as u32,
         ])
+    }
+
+    /// Edits from here to [`Editor::end_group`] undo as one step: a command applied to a
+    /// block of cells one cell at a time.
+    pub fn begin_group(&mut self) {
+        self.group = Some(false);
+    }
+
+    pub fn end_group(&mut self) {
+        self.group = None;
+    }
+
+    /// The cells a selection from `a` to `b` covers when they are in different cells of one
+    /// table: every cell in the rows and columns between them, as in Google Docs and Word,
+    /// whichever way the selection was made. `[rows, cols, start, end, …]`: the block's size,
+    /// then each cell's text as a flat range, row by row. `undefined` for any other selection.
+    pub fn cell_block(&self, a: usize, b: usize) -> Option<Vec<u32>> {
+        let (rows, cols, cells) = self.cell_block_slots(a, b)?;
+        let slots = &self.outline.slots;
+        let mut out = vec![rows as u32, cols as u32];
+        for r in cells {
+            let start = slots.get(r.start).map_or(0, |s| s.flat);
+            let end = r
+                .end
+                .checked_sub(1)
+                .and_then(|i| slots.get(i))
+                .map_or(start, opendox_model::Slot::flat_end);
+            out.extend([start as u32, end as u32]);
+        }
+        Some(out)
     }
 
     /// Start of the next cell (Tab), or `undefined` in the last cell or outside a table.
@@ -1879,12 +1913,18 @@ impl Editor {
     /// Highlight boxes for the selection between two positions, flattened in groups of
     /// [`RECT_STRIDE`]: `page, x, y, width, height` in points. A selection reaching from body
     /// text into a table covers the whole table, matching what deleting it would remove.
+    /// Between two cells of one table the selection is a block of cells (see
+    /// [`Editor::cell_block`]) and the boxes are those cells'.
     pub fn selection_rects(&self, a: usize, b: usize) -> Vec<f32> {
-        let (a, b) = self.visible_range(a, b);
-        let (Some(pa), Some(pb)) = (self.position(a, false), self.position(b, false)) else {
-            return Vec::new();
+        let rects = if let Some((_, _, cells)) = self.cell_block_slots(a, b) {
+            self.paginator.cell_boxes(&cells)
+        } else {
+            let (a, b) = self.visible_range(a, b);
+            let (Some(pa), Some(pb)) = (self.position(a, false), self.position(b, false)) else {
+                return Vec::new();
+            };
+            self.paginator.selection_rects(pa, pb)
         };
-        let rects = self.paginator.selection_rects(pa, pb);
         let mut out = Vec::with_capacity(rects.len() * RECT_STRIDE);
         for r in rects {
             out.extend_from_slice(&[r.page as f32, r.x, r.y, r.width, r.height]);
@@ -2126,7 +2166,14 @@ impl Editor {
         if self.read_only {
             return Err(JsError::new("the document is read-only"));
         }
-        let merge = typing && anchor == focus && self.last_edit_end == Some(focus);
+        let merge = match self.group {
+            Some(true) => true,
+            Some(false) => {
+                self.group = Some(true);
+                false
+            }
+            None => typing && anchor == focus && self.last_edit_end == Some(focus),
+        };
         self.history
             .before_edit(&self.doc, &self.outline, anchor, focus, merge);
         Ok(())
@@ -2223,6 +2270,33 @@ impl Editor {
             s.flat + s.text.get(..tp.byte).map_or(0, |t| t.chars().count())
         });
         vec![pos as u32, u32::from(tp.upstream)]
+    }
+
+    /// The block of cells between `a` and `b` (see [`Editor::cell_block`]): its rows and
+    /// columns and each cell's paragraphs as slot indices, row by row.
+    fn cell_block_slots(
+        &self,
+        a: usize,
+        b: usize,
+    ) -> Option<(usize, usize, Vec<std::ops::Range<usize>>)> {
+        let o = &self.outline;
+        let table = o.table_at(a)?;
+        if o.table_at(b)?.id != table.id {
+            return None;
+        }
+        let (ca, cb) = (o.cell_at(a)?, o.cell_at(b)?);
+        if (ca.row, ca.col) == (cb.row, cb.col) {
+            return None;
+        }
+        let (r0, r1) = (ca.row.min(cb.row), ca.row.max(cb.row));
+        let (c0, c1) = (ca.col.min(cb.col), ca.col.max(cb.col));
+        let cells = table
+            .cells
+            .get(r0..=r1)?
+            .iter()
+            .flat_map(|row| row.iter().take(c1 + 1).skip(c0).cloned())
+            .collect();
+        Some((r1 - r0 + 1, c1 - c0 + 1, cells))
     }
 
     /// Widens a selection that crosses a table edge to cover the whole table.

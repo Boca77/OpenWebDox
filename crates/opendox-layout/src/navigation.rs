@@ -274,6 +274,31 @@ impl Paginator {
         out
     }
 
+    /// Highlight boxes for whole table cells: one per cell per page it is on. `cells` are
+    /// the selected cells as ranges of paragraph indices. A selection between cells covers
+    /// cells, as in Google Docs and Word, rather than the text that runs between them.
+    pub fn cell_boxes(&self, cells: &[std::ops::Range<usize>]) -> Vec<SelectionRect> {
+        let mut out: Vec<SelectionRect> = Vec::new();
+        for placed in &self.lines {
+            if !cells.iter().any(|c| c.contains(&placed.paragraph)) {
+                continue;
+            }
+            let r = placed.region;
+            let rect = SelectionRect {
+                page: placed.page,
+                x: r.x,
+                y: r.y,
+                width: r.width,
+                height: r.height,
+            };
+            // Every line of a cell piece shares its region.
+            if !out.contains(&rect) {
+                out.push(rect);
+            }
+        }
+        out
+    }
+
     fn line(&self, placed: &PlacedLine) -> Option<&Line> {
         self.paragraph(placed.paragraph)?.lines.get(placed.line)
     }

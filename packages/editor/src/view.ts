@@ -73,6 +73,11 @@ export interface EditorEngine extends LayoutSource {
   insert_table(pos: number, rows: number, cols: number): number;
   /** `[row, col, rows, cols]` */
   table_info(pos: number): Uint32Array | undefined;
+  /** Between cells of one table: `[rows, cols, start, end, …]`, each selected cell's text. */
+  cell_block(a: number, b: number): Uint32Array | undefined;
+  /** Edits until `end_group` undo as one step. */
+  begin_group(): void;
+  end_group(): void;
   next_cell(pos: number): number | undefined;
   prev_cell(pos: number): number | undefined;
   table_insert_row(pos: number, below: boolean): number;
@@ -940,10 +945,13 @@ export class EditorView {
   /** Formatting at the caret or across the selection. */
   formatState(): FormatState {
     const e = this.engine;
-    const [bold, italic, size, underline, strikethrough, script] = e.char_format(this.anchor, this.focus);
-    const font = e.char_font(this.anchor, this.focus);
-    const color = e.char_color(this.anchor, this.focus);
-    const highlight = e.char_highlight(this.anchor, this.focus);
+    // Across a block of cells, the first cell speaks for the block: the text running
+    // between the cells includes cells that aren't selected.
+    const [a, f] = this.pieces()[0];
+    const [bold, italic, size, underline, strikethrough, script] = e.char_format(a, f);
+    const font = e.char_font(a, f);
+    const color = e.char_color(a, f);
+    const highlight = e.char_highlight(a, f);
     const [align, lineSpacing, spaceBefore, spaceAfter, indentStart, indentEnd, indentFirst, list, level, checked, style, pageBreak] =
       e.paragraph_format(this.focus);
     return {
@@ -979,19 +987,24 @@ export class EditorView {
 
   /** Toggles bold on the selection; at a caret, for the next text typed there. */
   toggleBold(): void {
-    this.format((a, f) => this.engine.set_bold(a, f, !this.formatState().bold));
+    // Decided once: each cell of a block is formatted in turn, which changes the state.
+    const on = !this.formatState().bold;
+    this.format((a, f) => this.engine.set_bold(a, f, on));
   }
 
   toggleItalic(): void {
-    this.format((a, f) => this.engine.set_italic(a, f, !this.formatState().italic));
+    const on = !this.formatState().italic;
+    this.format((a, f) => this.engine.set_italic(a, f, on));
   }
 
   toggleUnderline(): void {
-    this.format((a, f) => this.engine.set_underline(a, f, !this.formatState().underline));
+    const on = !this.formatState().underline;
+    this.format((a, f) => this.engine.set_underline(a, f, on));
   }
 
   toggleStrikethrough(): void {
-    this.format((a, f) => this.engine.set_strikethrough(a, f, !this.formatState().strikethrough));
+    const on = !this.formatState().strikethrough;
+    this.format((a, f) => this.engine.set_strikethrough(a, f, on));
   }
 
   /** Superscript or subscript on, or back to normal if it already is. */
@@ -1017,6 +1030,12 @@ export class EditorView {
    * {@link linkTarget} first).
    */
   setLink(url: string): void {
+    if (this.pieces().length > 1) {
+      // A block of cells: each cell's text is linked; empty cells get nothing.
+      this.eachPiece((a, f) => this.engine.set_link(a, f, url.trim()), true);
+      this.edited();
+      return;
+    }
     const [start, end] = this.engine.set_link(this.anchor, this.focus, url.trim());
     this.anchor = start;
     this.focus = end;
@@ -1054,20 +1073,22 @@ export class EditorView {
   }
 
   setAlign(align: Alignment): void {
-    this.engine.set_align(this.anchor, this.focus, ALIGNMENTS.indexOf(align));
+    this.eachPiece((a, f) => this.engine.set_align(a, f, ALIGNMENTS.indexOf(align)));
     this.edited();
   }
 
   /** Multiple of single spacing: 1, 1.15, 1.5, 2 … */
   setLineSpacing(spacing: number): void {
-    this.engine.set_line_spacing(this.anchor, this.focus, spacing);
+    this.eachPiece((a, f) => this.engine.set_line_spacing(a, f, spacing));
     this.edited();
   }
 
   /** Space before and after the selected paragraphs, in points. */
   setParagraphSpacing(before: number, after: number): void {
-    this.engine.set_space_before(this.anchor, this.focus, before);
-    this.engine.set_space_after(this.anchor, this.focus, after);
+    this.eachPiece((a, f) => {
+      this.engine.set_space_before(a, f, before);
+      this.engine.set_space_after(a, f, after);
+    });
     this.edited();
   }
 
@@ -1080,19 +1101,19 @@ export class EditorView {
   }
 
   setList(type: ListType): void {
-    this.engine.set_list(this.anchor, this.focus, LISTS.indexOf(type));
+    this.eachPiece((a, f) => this.engine.set_list(a, f, LISTS.indexOf(type)));
     this.edited();
   }
 
   /** Increase (`deeper`) or decrease indent: a list level, or 0.5 in for other paragraphs. */
   indent(deeper: boolean): void {
-    this.engine.indent(this.anchor, this.focus, deeper);
+    this.eachPiece((a, f) => this.engine.indent(a, f, deeper));
     this.edited();
   }
 
   /** Indents of the selected paragraphs, in points. */
   setIndents(start: number, end: number, first: number): void {
-    this.engine.set_indents(this.anchor, this.focus, start, end, first);
+    this.eachPiece((a, f) => this.engine.set_indents(a, f, start, end, first));
     this.edited();
   }
 
@@ -1221,7 +1242,7 @@ export class EditorView {
 
   /** Gives the selected paragraphs a style (heading, title…). */
   setParagraphStyle(style: ParagraphStyleName): void {
-    this.engine.set_paragraph_style(this.anchor, this.focus, PARAGRAPH_STYLES.indexOf(style));
+    this.eachPiece((a, f) => this.engine.set_paragraph_style(a, f, PARAGRAPH_STYLES.indexOf(style)));
     this.edited();
   }
 
@@ -1272,7 +1293,7 @@ export class EditorView {
    * what typing will produce, so just the toolbar state needs refreshing.
    */
   private format(apply: (anchor: number, focus: number) => void): void {
-    apply(this.anchor, this.focus);
+    this.eachPiece(apply, true);
     if (this.anchor !== this.focus) this.edited();
     else this.drawSelection();
   }
@@ -2029,9 +2050,28 @@ export class EditorView {
   private onCopy(e: ClipboardEvent, cut: boolean): void {
     if (this.anchor === this.focus) return;
     e.preventDefault();
-    const [lo, hi] = this.range();
-    e.clipboardData?.setData("text/plain", this.engine.slice(lo, hi));
-    e.clipboardData?.setData("text/html", this.engine.copy_html(lo, hi));
+    const block = this.engine.cell_block(this.anchor, this.focus);
+    if (block) {
+      // The selected cells as a table: tab-separated rows in plain text, as spreadsheets
+      // and Google Docs copy them.
+      const cols = block[1];
+      const text: string[][] = [];
+      const html: string[][] = [];
+      for (let i = 2, n = 0; i < block.length; i += 2, n++) {
+        if (n % cols === 0) {
+          text.push([]);
+          html.push([]);
+        }
+        text[text.length - 1].push(this.engine.slice(block[i], block[i + 1]));
+        html[html.length - 1].push(`<td>${this.engine.copy_html(block[i], block[i + 1])}</td>`);
+      }
+      e.clipboardData?.setData("text/plain", text.map((r) => r.join("\t")).join("\n"));
+      e.clipboardData?.setData("text/html", `<table><tbody>${html.map((r) => `<tr>${r.join("")}</tr>`).join("")}</tbody></table>`);
+    } else {
+      const [lo, hi] = this.range();
+      e.clipboardData?.setData("text/plain", this.engine.slice(lo, hi));
+      e.clipboardData?.setData("text/html", this.engine.copy_html(lo, hi));
+    }
     if (cut && !this.readOnly) {
       this.deleteSelectionRaw();
       this.edited();
@@ -2044,8 +2084,48 @@ export class EditorView {
     return this.anchor <= this.focus ? [this.anchor, this.focus] : [this.focus, this.anchor];
   }
 
+  /**
+   * The selection as ranges to act on: when it runs between cells of one table, each selected
+   * cell's text (see `cell_block`), so edits reach only the cells shown selected; otherwise
+   * the selection itself.
+   */
+  private pieces(): [number, number][] {
+    const block = this.anchor === this.focus ? undefined : this.engine.cell_block(this.anchor, this.focus);
+    if (!block) return [[this.anchor, this.focus]];
+    const out: [number, number][] = [];
+    for (let i = 2; i < block.length; i += 2) out.push([block[i], block[i + 1]]);
+    return out;
+  }
+
+  /**
+   * Applies `fn` to the selection, or to each selected cell of a block as one undo step.
+   * With `skipEmpty`, a block's empty cells are left out (a character format there would
+   * only wait for typing).
+   */
+  private eachPiece(fn: (a: number, f: number) => void, skipEmpty = false): void {
+    const pieces = this.pieces();
+    if (pieces.length === 1) {
+      fn(pieces[0][0], pieces[0][1]);
+      return;
+    }
+    this.engine.begin_group();
+    try {
+      // Last cell first, so an edit that moves text can't shift the cells still to do.
+      for (const [a, f] of [...pieces].reverse()) if (!skipEmpty || a !== f) fn(a, f);
+    } finally {
+      this.engine.end_group();
+    }
+  }
+
   /** Deletes the selection without relayout; returns where the caret ends up. */
   private deleteSelectionRaw(): number {
+    const pieces = this.pieces();
+    if (pieces.length > 1) {
+      // A block of cells: their text goes, the cells stay; the caret goes to the first.
+      this.eachPiece((a, f) => this.engine.delete(a, f), true);
+      this.collapseTo(pieces[0][0], false);
+      return pieces[0][0];
+    }
     const [lo, hi] = this.range();
     const at = lo === hi ? lo : this.engine.delete(lo, hi);
     this.collapseTo(at, false);

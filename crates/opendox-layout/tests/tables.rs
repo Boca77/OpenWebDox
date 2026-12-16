@@ -338,3 +338,35 @@ fn editing_a_cell_reshapes_only_that_cell() {
         assert_eq!(p.last_shaped_count(), expected);
     }
 }
+
+#[test]
+fn cell_boxes_cover_whole_cells() {
+    // Paragraphs: 0 before, 1..=4 the cells row by row, 5 after. The second column:
+    let p = doc("Before", &[&["a", "b"], &["c", "d"]], "After");
+    let boxes = p.cell_boxes(&[2..3, 4..5]);
+    let row_h = LINE_H + 2.0 * CELL_PADDING;
+    let col_w = CONTENT / 2.0;
+    assert_eq!(boxes.len(), 2);
+    for (row, b) in boxes.iter().enumerate() {
+        assert_eq!(b.page, 0);
+        assert!(
+            approx(b.x, MARGIN + col_w) && approx(b.width, col_w),
+            "{b:?}"
+        );
+        let top = MARGIN + LINE_H + row as f32 * row_h;
+        assert!(approx(b.y, top) && approx(b.height, row_h), "{b:?}");
+    }
+
+    // A cell of many lines is one box, the row's full height.
+    let long = "word ".repeat(60);
+    let p = doc("", &[&[long.as_str(), "x"]], "");
+    let lines = p.placed_lines().iter().filter(|l| l.paragraph == 1).count();
+    assert!(lines > 1);
+    let cell = 1..2;
+    let boxes = p.cell_boxes(std::slice::from_ref(&cell));
+    assert_eq!(boxes.len(), 1);
+    assert!(
+        approx(boxes[0].height, lines as f32 * LINE_H + 2.0 * CELL_PADDING),
+        "{boxes:?}"
+    );
+}

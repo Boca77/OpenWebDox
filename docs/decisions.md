@@ -491,5 +491,18 @@ only).
 - The Add font button still appears only when the app gives a font library (D32). A browser
   library (`openBrowserFontLibrary`) is exported for demos, never the default.
 
+## D34 — A selection between cells is a block of cells (2026-12-16)
+- When a selection's ends are in different cells of one table, it covers every cell in the
+  rows and columns between them, as in Google Docs and Word, and is highlighted as whole
+  cells. Before, it followed reading order, so dragging up one column also took in the other
+  columns' cells (going down hid it: the extra cells sat to the right).
+- The selection stays two flat positions; `cell_block(a, b)` reads the block off them, so
+  sync, undo and remote carets are unchanged. Commands go cell by cell (`EditorView`'s
+  `pieces`): delete empties the cells and keeps them, formats reach only those cells, copy
+  gives the cells as a table (tab-separated rows in plain text). `begin_group`/`end_group`
+  make each such command one undo step.
+- Comments still take the range from the first cell to the last. The toolbar shows the first
+  cell's format for the block.
+
 ## Open
 - Colour emoji rendering.

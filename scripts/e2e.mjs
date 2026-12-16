@@ -183,6 +183,39 @@ await key("Home");
 await key("Backspace");
 check("Backspace at cell start is a no-op", (await text()) === before);
 
+// 13b. A drag between cells selects the block of cells they span, whichever way it goes (up
+// one column here, which used to take in the other columns' cells): whole cells are
+// highlighted, and copy, bold and delete reach only them, each one undo step.
+{
+  const top = await cellPos(0, 1);
+  const bottom = await cellPos(2, 1);
+  const [bx, by] = await clientOf(bottom + 2);
+  const [tx, ty] = await clientOf(top + 2);
+  await mouse("mousePressed", bx, by);
+  for (let i = 1; i <= 8; i++) await mouse("mouseMoved", bx + ((tx - bx) * i) / 8, by + ((ty - by) * i) / 8);
+  await mouse("mouseReleased", tx, ty, 0);
+  const block = await ev("(() => { const s = window.opendox.view.selection; return Array.from(window.opendox.editor.cell_block(s.anchor, s.focus) ?? []); })()");
+  check("drag up a column selects just that column's cells", block[0] === 3 && block[1] === 1, JSON.stringify(block));
+  const boxes = await ev("document.querySelectorAll('.opendox-selection').length");
+  check("the selected cells are highlighted whole", boxes === 3, String(boxes));
+  const copied = await ev(`(() => { const dt = new DataTransfer();
+    document.querySelector('.opendox-input').dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }));
+    return [dt.getData('text/plain'), dt.getData('text/html')]; })()`);
+  check("copy gives the cells, one row each", copied[0] === "First seen!\nChapter 1\nChapter 1" && copied[1].startsWith("<table>"), JSON.stringify(copied));
+  const boldAt = async (r, c) => ev(`window.opendox.editor.char_format(${await cellPos(r, c)}, ${await cellPos(r, c)} + 4)[0]`);
+  await ev("window.opendox.view.toggleBold()");
+  check("bold reaches the selected cells", (await boldAt(0, 1)) === 1 && (await boldAt(2, 1)) === 1, `${await boldAt(0, 1)} ${await boldAt(2, 1)}`);
+  check("bold leaves the other columns", (await boldAt(1, 0)) === 0 && (await boldAt(1, 2)) === 0, `${await boldAt(1, 0)} ${await boldAt(1, 2)}`);
+  const kept = await text();
+  await key("Backspace");
+  const cleared = await ev(`[${await cellPos(0, 1)}, ${await cellPos(1, 1)}, ${await cellPos(2, 1)}].map((p) => window.opendox.editor.table_info(p) && window.opendox.editor.slice(p, p + 1))`);
+  check("Backspace empties just the selected cells", (await text()).includes("Alice") && (await text()).includes("Follows the White Rabbit") && !(await text()).includes("First seen"), JSON.stringify(cleared));
+  await ev("window.opendox.view.undo()");
+  check("one undo brings all their text back", (await text()) === kept, (await text()).slice(-200));
+  await ev("window.opendox.view.undo()");
+  check("and one more takes the bold off them all", (await boldAt(0, 1)) === 0 && (await boldAt(2, 1)) === 0 && (await text()) === before);
+}
+
 // 14. Tab in the last cell adds a row.
 const last = await cellPos(2, 2);
 [x, y] = await clientOf(last);
