@@ -380,7 +380,8 @@ are there out of the box and go when switched off; view-only keeps Download and 
 - 0.2.1, found putting it in eFakta: Page setup's margins are in centimetres in Macedonian
   (`units`, `e2e:pages`), and an editor put in the page after `createEditor` still gets its
   comment column and outline at its first layout there (`e2e:toolbar`); before, they were
-  silently left out.
+  silently left out. The floating outline counts its room from the editor's own area, so an
+  app's sidebar never covers it (`e2e:toolbar`).
 
 ## Known debt
 - Fonts: WOFF/WOFF2 web fonts are refused rather than unpacked. A font the app's library

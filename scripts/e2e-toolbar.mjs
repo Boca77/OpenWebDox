@@ -120,6 +120,25 @@ check("parts switched off leave no buttons", await ev(`(async () => {
   host.remove();
   return gone;
 })()`));
+check("the floating outline counts its room from the editor's area, not the window", await ev(`(async () => {
+  const { createEditor } = await import("/packages/editor/dist/engine.js");
+  // An app's sidebar: the editor's area starts 300px in, and is just wide enough for the page.
+  const area = document.createElement("div");
+  area.style.cssText = "position:absolute;top:0;left:300px;width:900px;background:#fff;z-index:10";
+  const host = document.createElement("div");
+  area.append(host);
+  document.body.append(area);
+  const made = await createEditor(host, { toolbar: false, text: "Heading" });
+  made.view.setParagraphStyle("h1");
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const page = made.view.renderer.pages[0].getBoundingClientRect();
+  const room = page.left - 300;
+  const hidden = made.outline.element.hidden;
+  made.destroy();
+  area.remove();
+  // Under 248px (200 wide, 24 either side): it hides rather than sit under the sidebar.
+  return room < 248 && hidden;
+})()`));
 check("an editor put in the page after it's made still gets its comments and outline", await ev(`(async () => {
   const { createEditor } = await import("/packages/editor/dist/engine.js");
   const host = document.createElement("div");

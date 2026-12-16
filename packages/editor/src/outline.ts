@@ -121,7 +121,10 @@ export class Outline {
     const el = this.element;
     el.hidden = false;
     const width = el.offsetWidth || 200;
-    const show = Boolean(first && last && this.list.children.length > 0 && first.left - GAP * 2 >= width);
+    // Room is counted from the left of the editor's own area, not the window's, so an app's
+    // sidebar beside it never hides the outline.
+    const edge = Math.max(0, this.view.element.parentElement?.getBoundingClientRect().left ?? 0);
+    const show = Boolean(first && last && this.list.children.length > 0 && first.left - edge - GAP * 2 >= width);
     el.hidden = !show;
     if (!show || !first || !last) return;
     const origin = originOf(el);
