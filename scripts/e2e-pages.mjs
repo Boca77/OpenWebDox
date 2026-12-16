@@ -131,24 +131,24 @@ await ev("window.opendox.view.undo()");
 await clickEl("#page-setup-trigger");
 check("page setup opens", !(await hidden("page-setup")));
 check("it shows the current paper", (await ev(`document.getElementById('paper').value`)) === "612x792");
-check("…and margins in inches", (await ev(`document.getElementById('margin-left').value`)) === "1");
+check("…and margins in centimetres (the demo is in Macedonian)", (await ev(`document.getElementById('margin-left').value`)) === "2.54");
 await ev(`(() => { document.getElementById('paper').value = '595.28x841.89';
   document.querySelector('[name=orientation][value=landscape]').checked = true;
-  for (const s of ['top','bottom','left','right']) document.getElementById('margin-' + s).value = '0.5'; })()`);
+  for (const s of ['top','bottom','left','right']) document.getElementById('margin-' + s).value = '1.27'; })()`);
 await ev(`document.querySelector('#page-setup button[type=submit]').click()`);
 check("panel closes", await hidden("page-setup"));
 const setup = await ev("Array.from(window.opendox.editor.page_setup())");
 check("page is A4 landscape", Math.abs(setup[0] - 841.89) < 0.01 && Math.abs(setup[1] - 595.28) < 0.01, JSON.stringify(setup));
-check("margins are 36pt", setup.slice(2).every((m) => m === 36), JSON.stringify(setup));
+check("margins are 36pt", setup.slice(2).every((m) => Math.abs(m - 36) < 0.001), JSON.stringify(setup));
 check("pages drawn landscape", await ev(`(() => { const c = window.opendox.view.renderer.pages[0].querySelector('canvas'); return c.clientWidth > c.clientHeight; })()`));
-check("text starts at the new margin", (await ev(`window.opendox.editor.caret_rect(0, false)[1]`)) === 36);
+check("text starts at the new margin", Math.abs((await ev(`window.opendox.editor.caret_rect(0, false)[1]`)) - 36) < 0.001);
 
 // 4. Margins that leave no room are refused with a message, and nothing changes.
 await clickEl("#page-setup-trigger");
-await ev(`document.getElementById('margin-left').value = '6'; document.getElementById('margin-right').value = '6';`);
+await ev(`document.getElementById('margin-left').value = '15'; document.getElementById('margin-right').value = '15';`);
 await ev(`document.querySelector('#page-setup button[type=submit]').click()`);
 check("impossible margins show an error", !(await hidden("page-setup-error")) && !(await hidden("page-setup")));
-check("…and change nothing", (await ev("window.opendox.editor.page_setup()[5]")) === 36);
+check("…and change nothing", Math.abs((await ev("window.opendox.editor.page_setup()[5]")) - 36) < 0.001);
 await clickEl("#page-setup-cancel");
 
 // 5. Both exports use the page setup.

@@ -120,6 +120,18 @@ check("parts switched off leave no buttons", await ev(`(async () => {
   host.remove();
   return gone;
 })()`));
+check("an editor put in the page after it's made still gets its comments and outline", await ev(`(async () => {
+  const { createEditor } = await import("/packages/editor/dist/engine.js");
+  const host = document.createElement("div");
+  const made = await createEditor(host, { toolbar: false, text: "x" });
+  const before = Boolean(made.comments.element.parentNode || made.outline.element.parentNode);
+  document.body.append(host);
+  made.view.relayout();
+  const after = made.comments.element.previousElementSibling === host && made.outline.element.nextElementSibling === host;
+  made.destroy();
+  host.remove();
+  return !before && after;
+})()`));
 
 // 3. View-only locks every control, and editable again unlocks them.
 await ev("window.opendox.view.setReadOnly(true)");

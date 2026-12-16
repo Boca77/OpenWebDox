@@ -106,7 +106,7 @@ export interface CreateEditorOptions {
   /** The list of headings: floating left of the pages, or in `host` (default on). */
   outline?: Part<{ host?: HTMLElement }>;
   /** The Page setup dialog and its toolbar button (default on). */
-  pageSetup?: Part<{ papers?: readonly PaperSize[] }>;
+  pageSetup?: Part<{ papers?: readonly PaperSize[]; units?: "in" | "cm" }>;
   /** The bar under a selected picture and the Image options panel (default on). */
   imageTools?: Part<{ panelTop?: () => number }>;
   /** The bubble under a link at the caret (default on). */

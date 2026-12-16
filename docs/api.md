@@ -26,7 +26,7 @@ caret stops, not bytes or UTF-16 units. **Lengths** are points (1/72 inch).
   default look).
 - **Parts**, each on by default; `false` turns one off: `comments` (or `{ author, colorOf,
   host, formatTime }`), `outline` (or `{ host }`: your sidebar instead of the floating
-  column), `pageSetup` (or `{ papers }`), `imageTools` (or `{ panelTop }`), `linkBubble`,
+  column), `pageSetup` (or `{ papers, units }`), `imageTools` (or `{ panelTop }`), `linkBubble`,
   `tableMenu`, `files` (Open and Download; or `{ title, fileName, onOpened }`), `zoom` (or the
   zooms to offer).
 - **Fonts**: `fonts` (URLs, replacing the bundled ones), `startupFonts` (how many load before
@@ -173,7 +173,7 @@ options, and has `destroy()`. They use only the view's public methods.
 |---|---|
 | `new Comments(view, editor, options?)` | Cards beside the first page at their text's height, never overlapping; a drawer at the bottom right where there's no room (or a side panel is open). New comment (`start()`, Ctrl+Alt+M, the toolbar's button) on the selection or the word at the caret; reply, resolve, delete. Options: `author` (a name or a function), `colorOf`, `host`, `locale`, `formatTime`. |
 | `new Outline(view, options?)` | Titles and headings, the caret's one marked; a click goes there. Floats left of the pages where there's room, or fills `host`. |
-| `new PageSetup(view, options?)` | The Page setup dialog (paper, orientation, margins in inches); `open()`, `trigger`. Options: `papers` (default `PAPER_SIZES`), `locale`. |
+| `new PageSetup(view, options?)` | The Page setup dialog (paper, orientation, margins); `open()`, `trigger`. Options: `papers` (default `PAPER_SIZES`), `units` (`"in"` or `"cm"`; default centimetres in Macedonian, else inches), `locale`. |
 | `new ImageTools(view, options?)` | The bar under a selected picture (wrapping, options, delete) and the Image options panel (size, rotation, wrapping, position, recolour, adjustments, alt text); `openPanel()`, `closePanel()`. Option: `panelTop()`. |
 | `new LinkBubble(view, editor, options?)` | Under a link at the caret: where it goes, Edit (`onEdit`) and Remove. |
 | `new TableMenu(view, options?)` | Right-click in a table: insert and delete rows and columns, delete the table. |

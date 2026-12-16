@@ -1,6 +1,6 @@
 /** The Page setup dialog: paper size, orientation and margins, shared with everyone editing. */
 
-import { stringsFor, type EditorLanguage, type EditorStrings } from "./strings.js";
+import { say, stringsFor, type EditorLanguage, type EditorStrings } from "./strings.js";
 import { Dialog, Kit, type ComponentOptions } from "./ui.js";
 import type { EditorView } from "./view.js";
 
@@ -11,6 +11,8 @@ export interface PageSetupOptions extends ComponentOptions {
   locale?: string;
   /** The paper sizes offered, in points (default Letter, Legal, Tabloid, A4, A5). */
   papers?: readonly PaperSize[];
+  /** Margins in inches or centimetres (default: centimetres in Macedonian, else inches). */
+  units?: "in" | "cm";
   /** The button that opens the dialog, kept told whether it's open (`aria-expanded`). */
   trigger?: HTMLElement;
 }
@@ -32,7 +34,7 @@ export const PAPER_SIZES: readonly PaperSize[] = [
 ];
 
 const SIDES = ["top", "bottom", "left", "right"] as const;
-const PT_PER_IN = 72;
+const PT_PER = { in: 72, cm: 72 / 2.54 } as const;
 
 export class PageSetup {
   readonly dialog: Dialog;
@@ -45,6 +47,8 @@ export class PageSetup {
   private readonly margins: Record<(typeof SIDES)[number], HTMLInputElement>;
   private readonly error: HTMLElement;
   private readonly papers: readonly PaperSize[];
+  /** Points in one of the margins' units. */
+  private readonly unit: number;
 
   constructor(
     private readonly view: EditorView,
@@ -56,6 +60,8 @@ export class PageSetup {
     const locale = options.locale ?? (document.documentElement.lang || undefined);
     const num = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
     this.papers = options.papers ?? PAPER_SIZES;
+    const units = options.units ?? (options.language === "mk" ? "cm" : "in");
+    this.unit = PT_PER[units];
 
     const dialog = (this.dialog = new Dialog(kit, "page-setup", s.setup, s.close, "form"));
     dialog.box.classList.add("opendox-page-setup");
@@ -64,7 +70,7 @@ export class PageSetup {
     this.paper = kit.el("select", "opendox-ui-field", "field", { "aria-label": s["setup.paper"] });
     kit.name(this.paper, "paper");
     for (const p of this.papers) {
-      const [w, h, unit] = p.metric ? [p.width / 28.3465, p.height / 28.3465, "cm"] : [p.width / PT_PER_IN, p.height / PT_PER_IN, "in"];
+      const [w, h, unit] = p.metric ? [p.width / PT_PER.cm, p.height / PT_PER.cm, "cm"] : [p.width / PT_PER.in, p.height / PT_PER.in, "in"];
       this.paper.add(new Option(`${p.name} (${num.format(w)} × ${num.format(h)} ${unit})`, `${p.width}x${p.height}`));
     }
     const paperRow = this.row(s["setup.paper"], this.paper);
@@ -86,7 +92,7 @@ export class PageSetup {
     const label = { top: s["setup.top"], bottom: s["setup.bottom"], left: s["setup.left"], right: s["setup.right"] };
     this.margins = Object.fromEntries(
       SIDES.map((side) => {
-        const input = kit.number(`margin-${side}`, { min: "0", step: "0.05" });
+        const input = kit.number(`margin-${side}`, { min: "0", step: units === "cm" ? "0.01" : "0.05" });
         grid.append(kit.field(label[side], input));
         return [side, input];
       }),
@@ -99,7 +105,7 @@ export class PageSetup {
     dialog.body.append(
       paperRow,
       this.row(s["setup.orientation"], radios),
-      this.row(s["setup.margins"], grid),
+      this.row(say(s, "setup.margins", { unit: units }), grid),
     );
     dialog.body.after(this.error);
     const cancel = kit.textButton(s.cancel, "secondary", () => dialog.close());
@@ -126,7 +132,7 @@ export class PageSetup {
     this.paper.value = `${best.width}x${best.height}`;
     (p.width > p.height ? this.landscape : this.portrait).checked = true;
     for (const side of SIDES) {
-      this.margins[side].value = String(Math.round((p[side] / PT_PER_IN) * 100) / 100);
+      this.margins[side].value = String(Math.round((p[side] / this.unit) * 100) / 100);
       this.margins[side].removeAttribute("aria-invalid");
     }
     this.error.hidden = true;
@@ -151,7 +157,7 @@ export class PageSetup {
   private save(message: string): void {
     const [short, long] = this.paper.value.split("x").map(Number);
     const landscape = this.landscape.checked;
-    const m = Object.fromEntries(SIDES.map((side) => [side, Number(this.margins[side].value) * PT_PER_IN])) as Record<(typeof SIDES)[number], number>;
+    const m = Object.fromEntries(SIDES.map((side) => [side, Number(this.margins[side].value) * this.unit])) as Record<(typeof SIDES)[number], number>;
     try {
       this.view.setPageSetup({ width: landscape ? long : short, height: landscape ? short : long, ...m });
     } catch {

@@ -56,14 +56,23 @@ export class Comments {
     this.element = this.kit.el("aside", "opendox-ui opendox-comments", undefined, { "aria-label": this.s.comments });
     this.kit.name(this.element, "comments");
     if (options.host) options.host.append(this.element);
-    else view.element.after(this.element);
+    // Beside the pages. An editor not yet in the page gets its column at its first layout there.
+    const attach = () => {
+      if (!options.host && !this.element.parentNode) view.element.after(this.element);
+    };
+    attach();
 
     if (!view.onCommentRequest) view.onCommentRequest = this.request;
     const refresh = () => this.refresh();
     this.kit.later(view.on("selection", refresh));
     this.kit.later(view.on("edit", refresh));
     this.kit.later(view.on("remote", refresh));
-    this.kit.later(view.on("layout", () => this.schedule()));
+    this.kit.later(
+      view.on("layout", () => {
+        attach();
+        this.schedule();
+      }),
+    );
     this.kit.listen(window, "resize", () => this.schedule());
     // The pages may move aside for a docked panel, which the cards then keep clear of.
     this.kit.listen(document, SIDE_PANEL_EVENT, () => this.schedule());

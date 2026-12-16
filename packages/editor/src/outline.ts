@@ -48,8 +48,12 @@ export class Outline {
     inner.append(title, this.list);
     if (this.floating) {
       this.element.append(inner);
-      view.element.before(this.element);
     }
+    // Before the pages. An editor not yet in the page gets its outline at its first layout there.
+    const attach = () => {
+      if (this.floating && !this.element.parentNode) view.element.before(this.element);
+    };
+    attach();
     this.emptyLabel = s["outline.empty"];
 
     const refresh = () => this.refresh();
@@ -57,7 +61,12 @@ export class Outline {
     this.kit.later(view.on("edit", refresh));
     this.kit.later(view.on("remote", refresh));
     if (this.floating) {
-      this.kit.later(view.on("layout", () => this.schedule()));
+      this.kit.later(
+        view.on("layout", () => {
+          attach();
+          this.schedule();
+        }),
+      );
       this.kit.listen(window, "resize", () => this.schedule());
     }
     this.refresh();
