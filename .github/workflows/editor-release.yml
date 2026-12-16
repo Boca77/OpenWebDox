@@ -1,0 +1,62 @@
+# Publishes @opendox/editor to npm when a tag like `editor-v0.2.4` is pushed. The tag must
+# match packages/editor/package.json's version.
+#
+# No npm token: npm trusts this workflow directly ("trusted publishing", set up once on the
+# package's settings page on npmjs.com: GitHub Actions, user Boca77, repository OpenWebDox,
+# workflow editor-release.yml). GitHub hands the job a short-lived identity, npm checks it came
+# from this repository and this file, and the package gets a provenance statement saying so.
+name: editor release
+
+on:
+  push:
+    tags: ["editor-v*"]
+
+permissions:
+  contents: read
+  id-token: write # the identity npm checks; nothing else can publish
+
+env:
+  CARGO_TERM_COLOR: always
+  CHROME: google-chrome
+  # Loro builds C code for wasm32; the default C compiler can't target it.
+  CC_wasm32_unknown_unknown: clang
+  AR_wasm32_unknown_unknown: llvm-ar
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag matches the package version
+        run: |
+          version=$(node -p "require('./packages/editor/package.json').version")
+          if [ "editor-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME, but packages/editor/package.json says $version"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: npm new enough for trusted publishing (11.5.1 or later)
+        run: npm install -g npm@latest && npm --version
+      - name: System packages (clang for wasm)
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+      - name: Let headless Chrome use its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - name: Build (wasm + editor package)
+        run: npm run build
+      - name: Pack, install in an empty folder and run it in Chrome
+        run: npm run check:package
+      - name: Publish
+        working-directory: packages/editor
+        run: npm publish --access public
