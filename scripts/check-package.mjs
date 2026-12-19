@@ -17,13 +17,14 @@ const dir = mkdtempSync(join(tmpdir(), "opendox-package-"));
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const published = process.argv.find((a) => a.startsWith("--from-npm"));
 const spec = published ? `@opendox/editor@${published.split("=")[1] || "latest"}` : null;
-const packed = JSON.parse(
+// npm 12 gives an object keyed by package name, older ones a list: take the first either way.
+const [packed] = Object.values(JSON.parse(
   execFileSync(npm, ["pack", ...(spec ? [spec] : []), "--json", "--pack-destination", dir], {
     cwd: "packages/editor",
     encoding: "utf8",
     shell: process.platform === "win32",
   }),
-)[0];
+));
 if (spec) console.log(`      from the registry: ${packed.id}`);
 let failures = 0;
 const check = (name, ok, detail = "") => {
