@@ -1,5 +1,6 @@
-# Publishes @opendox/editor to npm when a tag like `editor-v0.2.4` is pushed. The tag must
-# match packages/editor/package.json's version.
+# Publishes @opendox/editor to npm by itself: whenever CI passes on main and the version in
+# packages/editor/package.json isn't on npm yet. So a release is a version bump pushed to main;
+# any other push ends after the version check.
 #
 # No npm token: npm trusts this workflow directly ("trusted publishing", set up once on the
 # package's settings page on npmjs.com: GitHub Actions, user Boca77, repository OpenWebDox,
@@ -8,12 +9,17 @@
 name: editor release
 
 on:
-  push:
-    tags: ["editor-v*"]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
-  id-token: write # the identity npm checks; nothing else can publish
+
+# One at a time, so two quick pushes can't both try to publish the same version.
+concurrency:
+  group: editor-release
 
 env:
   CARGO_TERM_COLOR: always
@@ -23,17 +29,38 @@ env:
   AR_wasm32_unknown_unknown: llvm-ar
 
 jobs:
-  publish:
+  version:
+    # `event == 'push'` keeps out pull requests from forks, whose branch may be named main too.
+    # The commit CI tested must still be main's newest (what this run checks out and what the
+    # provenance names); if not, the newer commit's own CI run decides.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_sha == github.sha
     runs-on: ubuntu-24.04
+    outputs:
+      new: ${{ steps.check.outputs.new }}
     steps:
       - uses: actions/checkout@v4
-      - name: The tag matches the package version
+      - name: Is this version on npm already?
+        id: check
         run: |
           version=$(node -p "require('./packages/editor/package.json').version")
-          if [ "editor-v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME, but packages/editor/package.json says $version"
-            exit 1
-          fi
+          # Lists every version, so a failed lookup stops here instead of reading as "new".
+          published=$(npm view @opendox/editor versions --json)
+          new=$(jq -r --arg v "$version" 'flatten | index($v) == null' <<< "[$published]")
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          echo "@opendox/editor $version: new to npm = $new" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # the identity npm checks; nothing else can publish
+    steps:
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown

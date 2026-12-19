@@ -91,12 +91,13 @@ The npm package (M24, D31) ships the wasm engine and fonts; `createEditor` from
 shows its default look, and the demo (`demo/main.js`) is a thin page over it that restyles
 every part as eFakta. A new UI part belongs in `packages/editor/src`, never in the demo. **0.1.0 is
 published on npm** (2026-12-16, owner `bocaa77`, organisation `opendox`): versions are
-permanent, so every change ships as a new version. Releasing: bump
-`packages/editor/package.json` (and the lock), push, then push a tag `editor-v<version>`;
-`.github/workflows/editor-release.yml` builds, runs `check:package` and publishes through npm
-trusted publishing (no token, no two-factor prompt; set up once on the package's npm settings
-page for that workflow file). Before that was set up (up to 0.2.3) the owner ran
-`npm publish` and approved it on their phone. `npm run check:package` installs the
+permanent, so every change ships as a new version. Releasing is automatic (D35): bump
+`packages/editor/package.json` (and the lock) and push to main. Once CI passes there,
+`.github/workflows/editor-release.yml` sees the version isn't on npm, builds, runs
+`check:package` and publishes through npm trusted publishing (no token, no two-factor prompt;
+needs setting up once on the package's npm settings page for that workflow file). Don't bump
+the version on main until it should go out. Up to 0.2.3 the owner ran `npm publish` and
+approved it on their phone. `npm run check:package` installs the
 packed tarball and runs it; `-- --from-npm[=VERSION]` checks the published one instead.
 
 Not built: suggestions (tracked changes), bidi caret movement, colour emoji.

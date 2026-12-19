@@ -504,5 +504,12 @@ only).
 - Comments still take the range from the first cell to the last. The toolbar shows the first
   cell's format for the block.
 
+## D35 — A version bump on main publishes the package (2026-12-19)
+- `@opendox/editor` goes to npm by itself when CI passes on main and the version in its
+  `package.json` isn't on npm yet. Replaces pushing an `editor-v*` tag: the version number
+  already says what to release, and a second manual step could be forgotten or mistyped.
+- Comparing with npm, not with the previous commit, means a run that was cancelled or failed
+  is made up for by the next push. Server binaries still go out on a `server-v*` tag.
+
 ## Open
 - Colour emoji rendering.
