@@ -1,6 +1,6 @@
 {
   "name": "@opendox/editor",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Collaborative, paginated document editor for the browser: print-exact layout from a Rust/WebAssembly engine, a ready-made toolbar, real-time sync, Word and PDF.",
   "license": "MIT",
   "type": "module",
