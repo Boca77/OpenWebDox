@@ -31,6 +31,7 @@ const { view } = await createEditor(document.getElementById("doc"));
 - [Package guide](packages/editor/README.md): install, quick start, collaboration, theming
 - [API reference](docs/api.md)
 - [Self-hosting the server](docs/self-hosting.md): database, tokens, Docker, exports
+- [Publishing](docs/publishing.md): releasing the editor to npm, and the server
 
 ## Try it
 
