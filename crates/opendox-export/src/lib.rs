@@ -25,4 +25,8 @@ pub enum ExportError {
 
     #[error("could not embed font: {0}")]
     Font(String),
+
+    /// The copy of the document to export couldn't be prepared (variables filled in).
+    #[error("could not prepare the document: {0}")]
+    Document(String),
 }

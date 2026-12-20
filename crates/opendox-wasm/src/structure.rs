@@ -131,7 +131,7 @@ impl Structure<'_> {
     /// The text between two flat positions as JSON parts, `"\n"` between paragraphs: strings
     /// for plain text, `{"t": text, "u": url}` for a link, `{"alt": text}` for an image,
     /// `{"note": number}` for a footnote reference, `{"field": "page" | "pages"}` for a page
-    /// number or count.
+    /// number or count, `{"var": name}` for a variable.
     pub(crate) fn parts(&self, a: usize, b: usize) -> Vec<Value> {
         let (lo, hi) = (a.min(b), a.max(b));
         let mut out = Vec::new();
@@ -185,6 +185,8 @@ impl Structure<'_> {
             } else if let Some(r) = f.images.iter().find(|r| r.offset == k) {
                 let alt = self.doc.image_props(&r.id).map_or(String::new(), |p| p.alt);
                 Some(json!({ "alt": alt }))
+            } else if let Some(v) = f.variables.iter().find(|v| v.offset == k) {
+                Some(json!({ "var": v.name }))
             } else if let Some(r) = f.fields.iter().find(|r| r.offset == k) {
                 Some(json!({"field": match r.kind {
                     FieldKind::PageNumber => "page",

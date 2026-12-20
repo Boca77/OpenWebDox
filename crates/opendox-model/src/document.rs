@@ -128,6 +128,8 @@ impl Document {
         styles.insert(IMAGE_MARK.into(), never);
         styles.insert(crate::header::FIELD_MARK.into(), never);
         styles.insert(crate::footnote::FOOTNOTE_MARK.into(), never);
+        styles.insert(crate::variable::VARIABLE_MARK.into(), never);
+        styles.insert(crate::variable::FILLED_MARK.into(), never);
         // Typing right after a link isn't part of it.
         styles.insert(LINK.into(), never);
         for key in PARAGRAPH_KEYS {
@@ -262,7 +264,11 @@ impl Document {
     }
 
     /// Like [`Document::delete_in`] without committing, so several deletes form one change.
-    fn raw_delete(&self, container: &TextRef, range: Range<usize>) -> Result<(), ModelError> {
+    pub(crate) fn raw_delete(
+        &self,
+        container: &TextRef,
+        range: Range<usize>,
+    ) -> Result<(), ModelError> {
         if range.start >= range.end {
             return Ok(());
         }

@@ -28,6 +28,7 @@ use crate::image::{ImageRef, IMAGE_MARK, IMAGE_PLACEHOLDER};
 use crate::outline::{Outline, TextRef};
 use crate::style::StyleName;
 use crate::table::{TABLE_MARK, TABLE_PLACEHOLDER};
+use crate::variable::{FilledRun, VariableSpot, FILLED_MARK, VARIABLE_MARK};
 
 pub(crate) const BOLD: &str = "bold";
 pub(crate) const ITALIC: &str = "italic";
@@ -429,6 +430,10 @@ pub struct SlotFormat {
     pub images: Vec<ImageRef>,
     /// Page number fields in the paragraph (headers and footers), in text order.
     pub fields: Vec<FieldRef>,
+    /// Variables in the paragraph, in text order.
+    pub variables: Vec<VariableSpot>,
+    /// Text filled in for variables (a filled-in copy, for the screen), in text order.
+    pub filled: Vec<FilledRun>,
 }
 
 type Attrs = Vec<(String, LoroValue)>;
@@ -463,6 +468,35 @@ impl Marks {
             .get(k)
             .filter(|(r, _)| r.contains(&i))
             .map(|(_, a)| a)
+    }
+
+    /// Runs within `range` carrying string mark `key`, relative to its start, neighbours with
+    /// the same value joined.
+    fn named(&self, range: Range<usize>, key: &str) -> Vec<FilledRun> {
+        let mut out: Vec<FilledRun> = Vec::new();
+        let from = self.runs.partition_point(|(r, _)| r.end <= range.start);
+        for (r, attrs) in &self.runs[from..] {
+            if r.start >= range.end {
+                break;
+            }
+            let Some(name) = attrs
+                .iter()
+                .find(|(k, _)| k == key)
+                .and_then(|(_, v)| as_str(v))
+            else {
+                continue;
+            };
+            let lo = r.start.max(range.start) - range.start;
+            let hi = r.end.min(range.end) - range.start;
+            match out.last_mut() {
+                Some(last) if last.range.end == lo && last.name == name => last.range.end = hi,
+                _ => out.push(FilledRun {
+                    range: lo..hi,
+                    name,
+                }),
+            }
+        }
+        out
     }
 
     /// Non-default runs within `range`, relative to its start.
@@ -585,11 +619,27 @@ impl Document {
                         Some(FieldRef { offset: k, kind })
                     })
                     .collect();
+                let variables = slot
+                    .text
+                    .chars()
+                    .enumerate()
+                    .filter(|(_, c)| *c == IMAGE_PLACEHOLDER)
+                    .filter_map(|(k, _)| {
+                        let name = m
+                            .attrs_at(slot.offset + k)?
+                            .iter()
+                            .find(|(key, _)| key == VARIABLE_MARK)
+                            .and_then(|(_, v)| as_str(v))?;
+                        Some(VariableSpot { offset: k, name })
+                    })
+                    .collect();
                 SlotFormat {
                     runs: m.slice(slot.offset..end),
                     paragraph,
                     images,
                     fields,
+                    variables,
+                    filled: m.named(slot.offset..end, FILLED_MARK),
                 }
             })
             .collect()
@@ -827,7 +877,7 @@ impl Document {
     }
 
     /// A container's text, if it exists (a never-written cell has none).
-    fn existing_container(&self, container: &TextRef) -> Option<LoroText> {
+    pub(crate) fn existing_container(&self, container: &TextRef) -> Option<LoroText> {
         match container {
             TextRef::Cell(c) => self.existing_cell(c),
             _ => self.container(container).ok(),

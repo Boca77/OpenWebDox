@@ -15,9 +15,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use opendox_layout::{
-    DecorationKind, FontId, FontLibrary, GlyphRun, Layer, Paginator, PlacedObject, TextPosition,
-};
+use opendox_layout::{FontId, FontLibrary, GlyphRun, Layer, Paginator, PlacedObject, TextPosition};
 use pdf_writer::types::{
     ActionType, AnnotationType, CidFontType, FontFlags, SystemInfo, UnicodeCmap,
 };
@@ -120,10 +118,7 @@ pub fn pdf(
             c.fill_nonzero();
         };
         // Highlights behind the text.
-        for d in decorations
-            .iter()
-            .filter(|d| d.kind == DecorationKind::Highlight)
-        {
+        for d in decorations.iter().filter(|d| d.kind.behind()) {
             fill(&mut c, d.color, &d.rect);
         }
         let mut ink: Option<Option<u32>> = None;
@@ -206,10 +201,7 @@ pub fn pdf(
             c.end_text();
         }
         // Underlines and strikethroughs over it.
-        for d in decorations
-            .iter()
-            .filter(|d| d.kind != DecorationKind::Highlight)
-        {
+        for d in decorations.iter().filter(|d| !d.kind.behind()) {
             fill(&mut c, d.color, &d.rect);
         }
         let rules = &page.rules;

@@ -25,8 +25,9 @@ mod outline;
 mod page;
 mod style;
 mod table;
+mod variable;
 
-pub use clipboard::{Clip, ClipList, ClipParagraph, ClipRun};
+pub use clipboard::{Clip, ClipList, ClipParagraph, ClipRun, ClipVariable};
 pub use comments::{Comment, Reply};
 pub use content::{
     CommentEnd, Content, ContentBlock, ContentComment, ContentObject, ContentParagraph,
@@ -45,3 +46,4 @@ pub use outline::{Block, FootnoteSlots, Location, Outline, Region, Slot, TableBl
 pub use page::PageSetup;
 pub use style::{StyleLook, StyleName};
 pub use table::{CellRef, TABLE_PLACEHOLDER};
+pub use variable::{variable_key, FilledRun, VariableRef, VariableSpot, BLANK};

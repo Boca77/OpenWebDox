@@ -27,6 +27,12 @@ pub enum ModelError {
     #[error("no such footnote")]
     NoSuchFootnote,
 
+    #[error("a variable needs a name")]
+    EmptyVariableName,
+
+    #[error("a variable is made from text in one paragraph")]
+    VariableAcrossParagraphs,
+
     #[error("not a clipboard clip: {0}")]
     BadClip(String),
 

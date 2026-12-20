@@ -18,8 +18,8 @@ pub use fonts::{font_families, FontId, FontLibrary, GlyphOutline};
 pub use navigation::{CaretRect, PlacedLine, Rect, SelectionRect, TextPosition, Zone};
 pub use pagination::{
     BlockInput, Fragment, Layer, NoteInput, Page, PageGeometry, Paginator, ParagraphInput,
-    PlacedDecoration, PlacedGlyph, PlacedLabel, PlacedObject, Rule, TableInput, BREAK_MARGIN,
-    CELL_PADDING, NOTE_SEPARATOR, WRAP_MARGIN,
+    PlacedDecoration, PlacedGlyph, PlacedLabel, PlacedObject, Rule, TableInput, VariableLook,
+    BREAK_MARGIN, CELL_PADDING, NOTE_SEPARATOR, PILL_PADDING, WRAP_MARGIN,
 };
 pub use paragraph::{
     inline_size, Align, CaretStop, Decoration, DecorationKind, Exclusion, FieldKind, Glyph,

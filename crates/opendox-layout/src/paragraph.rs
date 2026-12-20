@@ -163,8 +163,8 @@ pub enum ObjectMode {
     Behind,
     /// Positioned on the page over the text, which ignores it.
     Front,
-    /// A page number or page count (in a header or footer), or a footnote reference: in the
-    /// line like a character, sized and filled in by pagination.
+    /// A page number or page count (in a header or footer), a footnote reference or a
+    /// variable: in the line like a character, sized and filled in by pagination.
     Field(FieldKind),
 }
 
@@ -178,6 +178,9 @@ pub enum FieldKind {
     /// A footnote reference showing the note's number. Drawn in the style of the text at its
     /// placeholder (superscript, normally).
     Note(u32),
+    /// A variable showing its name in a pill: name `i` of [`crate::VariableLook::names`], in
+    /// the size, weight and slant of the text at its placeholder.
+    Variable(u32),
 }
 
 impl ObjectMode {
@@ -195,6 +198,8 @@ pub struct ShapedLabel {
     pub width: f32,
     /// Height above the baseline.
     pub ascent: f32,
+    /// Depth below the baseline (positive).
+    pub descent: f32,
 }
 
 /// An object (an image) anchored in a paragraph. Lengths in points.
@@ -288,6 +293,15 @@ pub enum DecorationKind {
     Highlight,
     Underline,
     Strikethrough,
+    /// The background of a variable's name: a rounded box, drawn first like a highlight.
+    Pill,
+}
+
+impl DecorationKind {
+    /// Whether it's drawn before the text (a highlight or a pill) rather than over it.
+    pub fn behind(self) -> bool {
+        matches!(self, DecorationKind::Highlight | DecorationKind::Pill)
+    }
 }
 
 /// A filled rectangle drawn with a line's text. Paragraph coordinates, points.
@@ -703,12 +717,14 @@ impl LayoutEngine {
         let baseline = line.metrics().baseline;
         let mut runs = Vec::new();
         let mut ascent = 0.0f32;
+        let mut descent = 0.0f32;
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(g) = item else {
                 continue;
             };
             let run = g.run();
             ascent = ascent.max(run.font_metrics().ascent);
+            descent = descent.max(run.font_metrics().descent.abs());
             let font = run.font();
             // As for paragraph text: every font parley picks came from our library.
             let Some(id) = self.fonts.id_of(&font.data) else {
@@ -741,6 +757,7 @@ impl LayoutEngine {
             runs,
             width: line.metrics().advance,
             ascent,
+            descent,
         })
     }
 }

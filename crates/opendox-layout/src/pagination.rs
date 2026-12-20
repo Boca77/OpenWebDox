@@ -7,7 +7,7 @@ use crate::fonts::FontId;
 use crate::navigation::{PlacedLine, Rect, Zone};
 use crate::paragraph::{
     Align, DecorationKind, Exclusion, FieldKind, GlyphRun, LayoutEngine, Line, Marker, ObjectInput,
-    ObjectMode, ParagraphLayout, ParagraphStyle, StyleSpan, TextStyle,
+    ObjectMode, ParagraphLayout, ParagraphStyle, ShapedLabel, StyleSpan, TextStyle,
 };
 
 /// Space between a cell's border and its text, in points.
@@ -23,6 +23,42 @@ pub const BREAK_MARGIN: f32 = 9.0;
 /// Space above a page's footnotes, holding the short rule that sets them apart from the body,
 /// in points.
 pub const NOTE_SEPARATOR: f32 = 12.0;
+
+/// Room on each side of a variable's name inside its pill, as a share of the text's size.
+pub const PILL_PADDING: f32 = 0.3;
+
+/// What variables ([`FieldKind::Variable`]) show and how: their names, and the colours of the
+/// name and of the pill behind it (`0xRRGGBB`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariableLook {
+    pub names: Vec<String>,
+    pub ink: u32,
+    pub fill: u32,
+}
+
+impl Default for VariableLook {
+    /// No names; a blue name on a light blue pill.
+    fn default() -> Self {
+        Self {
+            names: Vec::new(),
+            ink: 0x1d4ed8,
+            fill: 0xdbe7fb,
+        }
+    }
+}
+
+impl VariableLook {
+    /// The style a name is drawn in: the text's size, weight, slant and shift, in the ink.
+    fn style(&self, text: &TextStyle) -> TextStyle {
+        TextStyle {
+            color: Some(self.ink),
+            highlight: None,
+            underline: false,
+            strikethrough: false,
+            ..text.clone()
+        }
+    }
+}
 
 /// Where the separator rule sits within [`NOTE_SEPARATOR`], from its top.
 const NOTE_RULE_Y: f32 = 4.0;
@@ -148,6 +184,8 @@ pub struct PlacedLabel {
     /// Glyph positions in points from the page's top-left corner; byte ranges and
     /// `glyph_text` index into `text`.
     pub runs: Vec<GlyphRun>,
+    /// A variable's pill, drawn behind its name: points from the page's top-left corner.
+    pub pill: Option<Rect>,
 }
 
 /// Where an object is drawn relative to the text.
@@ -279,6 +317,7 @@ pub struct Paginator {
     /// Paragraph indices of the footnotes' paragraphs (after the footer's).
     note_range: Range<usize>,
     last_shaped: usize,
+    variables: VariableLook,
 }
 
 impl Paginator {
@@ -304,7 +343,13 @@ impl Paginator {
             note_objects: Vec::new(),
             note_range: 0..0,
             last_shaped: 0,
+            variables: VariableLook::default(),
         }
+    }
+
+    /// What variables show and how, from the next layout on.
+    pub fn set_variables(&mut self, look: VariableLook) {
+        self.variables = look;
     }
 
     /// Paragraph indices of the footnotes' paragraphs from the last call, in note order.
@@ -416,7 +461,8 @@ impl Paginator {
             match block {
                 BlockInput::Paragraph(p) => {
                     inputs.push((*p, content));
-                    self.objects.push(size_references(engine, p, false));
+                    self.objects
+                        .push(size_references(engine, p, false, &self.variables));
                     self.in_cell.push(false);
                     self.plan.push(Plan::Paragraph(inputs.len() - 1));
                 }
@@ -430,7 +476,12 @@ impl Paginator {
                             let start = inputs.len();
                             for p in cell {
                                 inputs.push((*p, width));
-                                self.objects.push(size_references(engine, p, true));
+                                self.objects.push(size_references(
+                                    engine,
+                                    p,
+                                    true,
+                                    &self.variables,
+                                ));
                                 self.in_cell.push(true);
                             }
                             cells.push(start..inputs.len());
@@ -454,7 +505,7 @@ impl Paginator {
         for n in notes {
             let start = self.note_keys.len();
             for p in &n.paragraphs {
-                let objects = size_references(engine, p, true);
+                let objects = size_references(engine, p, true, &self.variables);
                 let key = cache_key(p, content, &objects, &[]);
                 if let std::collections::hash_map::Entry::Vacant(slot) = fresh.entry(key) {
                     let layout = match old.remove(&key) {
@@ -528,9 +579,9 @@ impl Paginator {
             fresh = std::mem::take(&mut self.cache);
         };
         let mut stacked = stacked;
-        self.place_references(engine, &inputs, &mut stacked.pages);
         self.place_margins(engine, &mut stacked, &mut old, header, footer);
         self.place_notes(&mut stacked);
+        self.place_references(engine, &inputs, notes, &mut stacked.pages);
         let notes = self.note_range.clone();
         self.place_inline_objects(&mut stacked.pages, notes);
         // Dropping entries not used this call keeps memory proportional to the document.
@@ -565,6 +616,9 @@ impl Paginator {
                 .objects
                 .iter()
                 .map(|o| match o.mode {
+                    ObjectMode::Field(FieldKind::Variable(_)) => {
+                        size_variable(engine, p, o, &self.variables)
+                    }
                     ObjectMode::Field(_) => {
                         let style = style_at(p, o.byte);
                         let size = engine.shape_label(&widest, style);
@@ -662,16 +716,26 @@ impl Paginator {
                             else {
                                 continue;
                             };
-                            let text = match kind {
-                                FieldKind::PageNumber => (page + 1).to_string(),
-                                FieldKind::PageCount => count.to_string(),
-                                FieldKind::Note(n) => n.to_string(),
-                            };
                             let input = &header.iter().chain(footer).nth(i - start);
                             let Some(p) = input else {
                                 continue;
                             };
                             let byte = self.objects[i][b.object].byte;
+                            if let FieldKind::Variable(v) = kind {
+                                if let (Some(label), Some(pg)) = (
+                                    self.variable_label(engine, p, byte, v, left + b.x, b.width),
+                                    stacked.pages.get_mut(page),
+                                ) {
+                                    pg.labels.push(label.placed(i, dy + line.baseline));
+                                }
+                                continue;
+                            }
+                            let text = match kind {
+                                FieldKind::PageNumber => (page + 1).to_string(),
+                                FieldKind::PageCount => count.to_string(),
+                                FieldKind::Note(n) => n.to_string(),
+                                FieldKind::Variable(_) => continue,
+                            };
                             let runs = labels
                                 .entry(text.clone())
                                 .or_insert_with(|| {
@@ -702,6 +766,7 @@ impl Paginator {
                                     byte,
                                     text,
                                     runs,
+                                    pill: None,
                                 });
                             }
                         }
@@ -728,18 +793,35 @@ impl Paginator {
         self.margin_first = margin_first;
     }
 
-    /// Draws each footnote reference in the body as its number, where its line was placed.
+    /// Draws each footnote reference as its number and each variable as its name in a pill,
+    /// where its line was placed: in the body, table cells and footnotes. (The header's and
+    /// footer's are drawn with their copies, page by page.)
     fn place_references(
         &self,
         engine: &mut LayoutEngine,
         inputs: &[(ParagraphInput, f32)],
+        notes: &[NoteInput],
         pages: &mut [Page],
     ) {
+        let note_inputs: Vec<&ParagraphInput> =
+            notes.iter().flat_map(|n| n.paragraphs.iter()).collect();
+        let input_of = |i: usize| -> Option<&ParagraphInput> {
+            if let Some((p, _)) = inputs.get(i) {
+                return Some(p);
+            }
+            if self.note_range.contains(&i) {
+                return note_inputs.get(i - self.note_range.start).copied();
+            }
+            None
+        };
         for page in pages {
             let mut found = Vec::new();
             for f in &page.fragments {
-                let (Some(para), Some((input, _))) =
-                    (self.paragraph(f.paragraph), inputs.get(f.paragraph))
+                if self.header.contains(&f.paragraph) || self.footer.contains(&f.paragraph) {
+                    continue;
+                }
+                let (Some(para), Some(input)) =
+                    (self.paragraph(f.paragraph), input_of(f.paragraph))
                 else {
                     continue;
                 };
@@ -753,8 +835,22 @@ impl Paginator {
                         else {
                             continue;
                         };
-                        let ObjectMode::Field(FieldKind::Note(n)) = o.mode else {
-                            continue;
+                        let n = match o.mode {
+                            ObjectMode::Field(FieldKind::Note(n)) => n,
+                            ObjectMode::Field(FieldKind::Variable(v)) => {
+                                if let Some(label) = self.variable_label(
+                                    engine,
+                                    input,
+                                    o.byte,
+                                    v,
+                                    f.left + b.x,
+                                    b.width,
+                                ) {
+                                    found.push(label.placed(f.paragraph, dy + line.baseline));
+                                }
+                                continue;
+                            }
+                            _ => continue,
                         };
                         let text = n.to_string();
                         let Some(label) = engine.shape_label(&text, style_at(input, o.byte)) else {
@@ -772,12 +868,38 @@ impl Paginator {
                             byte: o.byte,
                             text,
                             runs,
+                            pill: None,
                         });
                     }
                 }
             }
             page.labels.extend(found);
         }
+    }
+
+    /// A variable's name shaped for its box (`x`, `width`: page coordinates of the box its
+    /// line gave it), not yet placed on a baseline.
+    fn variable_label(
+        &self,
+        engine: &mut LayoutEngine,
+        p: &ParagraphInput,
+        byte: usize,
+        index: u32,
+        x: f32,
+        width: f32,
+    ) -> Option<VariableLabel> {
+        let name = self.variables.names.get(index as usize)?;
+        let style = self.variables.style(style_at(p, byte));
+        let label = engine.shape_label(name, &style)?;
+        Some(VariableLabel {
+            byte,
+            text: name.clone(),
+            pad: PILL_PADDING * style.font_size,
+            shift: style.baseline_shift,
+            x,
+            width,
+            label,
+        })
     }
 
     /// Total height of footnote `k`'s paragraphs with their spacing.
@@ -964,7 +1086,17 @@ impl Paginator {
                 });
             }
         }
-        out.sort_by_key(|d| d.kind != DecorationKind::Highlight);
+        for l in &page.labels {
+            if let Some(rect) = l.pill {
+                out.push(PlacedDecoration {
+                    kind: DecorationKind::Pill,
+                    rect,
+                    color: Some(self.variables.fill),
+                });
+            }
+        }
+        // Behind the text first; a stable sort keeps each group in its order.
+        out.sort_by_key(|d| !d.kind.behind());
         out
     }
 
@@ -1589,16 +1721,83 @@ impl Stacker {
     }
 }
 
-/// A paragraph's objects, footnote references sized to their numbers. In table cells (and
-/// footnotes) everything else is laid out in line, whatever its mode.
+/// A variable's name shaped for its box, waiting for the baseline of the line it's on.
+struct VariableLabel {
+    byte: usize,
+    text: String,
+    /// Room on each side of the name inside the pill.
+    pad: f32,
+    /// The text's superscript or subscript shift, which the pill follows.
+    shift: f32,
+    x: f32,
+    width: f32,
+    label: ShapedLabel,
+}
+
+impl VariableLabel {
+    /// Placed on the line whose baseline is at `baseline` (page coordinates).
+    fn placed(self, paragraph: usize, baseline: f32) -> PlacedLabel {
+        let mut runs = self.label.runs;
+        for r in &mut runs {
+            for gl in &mut r.glyphs {
+                gl.x += self.x + self.pad;
+                gl.y += baseline;
+            }
+        }
+        let top = baseline - self.shift - self.label.ascent;
+        PlacedLabel {
+            paragraph,
+            byte: self.byte,
+            text: self.text,
+            runs,
+            pill: Some(Rect {
+                x: self.x,
+                y: top,
+                width: self.width,
+                height: self.label.ascent + self.label.descent,
+            }),
+        }
+    }
+}
+
+/// A variable's box: its name's width with room on each side, and its height above the
+/// baseline.
+fn size_variable(
+    engine: &mut LayoutEngine,
+    p: &ParagraphInput,
+    o: &ObjectInput,
+    look: &VariableLook,
+) -> ObjectInput {
+    let ObjectMode::Field(FieldKind::Variable(i)) = o.mode else {
+        return *o;
+    };
+    let style = look.style(style_at(p, o.byte));
+    let label = look
+        .names
+        .get(i as usize)
+        .and_then(|name| engine.shape_label(name, &style));
+    let pad = PILL_PADDING * style.font_size;
+    ObjectInput {
+        width: label.as_ref().map_or(0.0, |l| l.width + 2.0 * pad),
+        height: label.as_ref().map_or(0.0, |l| l.ascent),
+        rotation: 0.0,
+        ..*o
+    }
+}
+
+/// A paragraph's objects, footnote references sized to their numbers and variables to their
+/// names. In table cells (and footnotes) everything else is laid out in line, whatever its
+/// mode.
 fn size_references(
     engine: &mut LayoutEngine,
     p: &ParagraphInput,
     in_line: bool,
+    look: &VariableLook,
 ) -> Vec<ObjectInput> {
     p.objects
         .iter()
         .map(|o| match o.mode {
+            ObjectMode::Field(FieldKind::Variable(_)) => size_variable(engine, p, o, look),
             ObjectMode::Field(FieldKind::Note(n)) => {
                 let label = engine.shape_label(&n.to_string(), style_at(p, o.byte));
                 ObjectInput {

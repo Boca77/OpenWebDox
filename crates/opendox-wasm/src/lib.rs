@@ -8,13 +8,13 @@ use opendox_export::{DocxOptions, ExportError, ExportImage, PdfHeading, PdfInfo,
 use opendox_layout::{
     BlockInput, DecorationKind, FontId, FontLibrary, Layer, LayoutEngine, Marker, NoteInput,
     ObjectInput, ObjectMode, PageGeometry, Paginator, ParagraphInput, ParagraphStyle, StyleSpan,
-    TableInput, TextPosition, TextStyle,
+    TableInput, TextPosition, TextStyle, VariableLook,
 };
 use opendox_model::{
-    list_indent, list_markers, Align, Anchor, Block, CharFormat, Clip, Comment, Document,
-    FieldKind, FormatChange, FormatRun, History, ImageChange, ImageData, ImageProps, ListKind,
-    Outline, PageSetup, ParagraphChange, ParagraphFormat, Recolor, Region, Script, SlotFormat,
-    StyleName, TextRef, Wrap,
+    list_indent, list_markers, variable_key, Align, Anchor, Block, CharFormat, Clip, Comment,
+    Document, FieldKind, FormatChange, FormatRun, History, ImageChange, ImageData, ImageProps,
+    ListKind, Outline, PageSetup, ParagraphChange, ParagraphFormat, Recolor, Region, Script,
+    SlotFormat, StyleName, TextRef, Wrap,
 };
 use opendox_sync::{Presence, SyncClient};
 use wasm_bindgen::prelude::*;
@@ -82,6 +82,26 @@ pub struct Editor {
     comments: Vec<Comment>,
     /// The comment shown as selected (its text highlighted more strongly).
     active_comment: Option<String>,
+    /// Variables' look: the name's colour, the pill's, and filled-in values' tint (stronger
+    /// for the active variable's), all `0xRRGGBB`.
+    variable_ink: u32,
+    variable_fill: u32,
+    variable_active: u32,
+    /// The variable (by `variable_key`) whose filled-in values are tinted more strongly.
+    active_variable: Option<String>,
+    /// While the document is shown filled in ([`Editor::fill_preview`]): the document as it
+    /// was, to go back to.
+    preview: Option<Preview>,
+    /// Laying out for an export: filled-in values aren't tinted.
+    plain: bool,
+}
+
+/// The document an [`Editor`] showed before a preview, with its undo history and whether it
+/// was read-only.
+struct Preview {
+    doc: Document,
+    history: History,
+    read_only: bool,
 }
 
 /// Bit set in [`Editor::sync_receive`]'s flags when the document changed.
@@ -129,6 +149,12 @@ impl Editor {
             comments: Vec::new(),
             active_comment: None,
             object_ids: Vec::new(),
+            variable_ink: 0x1d4ed8,
+            variable_fill: 0xdbe7fb,
+            variable_active: 0xb6cdf3,
+            active_variable: None,
+            preview: None,
+            plain: false,
         }
     }
 
@@ -1229,6 +1255,202 @@ impl Editor {
             })
     }
 
+    // --- variables ------------------------------------------------------------------------
+
+    /// Inserts a variable named `name` at `pos`, in the format typing there would get.
+    /// Returns the caret after it.
+    pub fn insert_variable(&mut self, pos: usize, name: &str) -> Result<usize, JsError> {
+        self.begin(pos, pos, false)?;
+        self.last_edit_end = None;
+        self.pending = None;
+        Ok(self.doc.insert_variable_at(&self.outline, pos, name)?)
+    }
+
+    /// Turns the selected text into a variable named `name`, in the format of its first
+    /// character. Both ends must be in one paragraph. Returns the caret after it.
+    pub fn selection_to_variable(
+        &mut self,
+        anchor: usize,
+        focus: usize,
+        name: &str,
+    ) -> Result<usize, JsError> {
+        self.begin(anchor, focus, false)?;
+        self.last_edit_end = None;
+        self.pending = None;
+        Ok(self
+            .doc
+            .replace_with_variable(&self.outline, anchor, focus, name)?)
+    }
+
+    /// Where `text` is written, exactly (case too), within paragraphs: `start, end` flat
+    /// pairs in reading order (body and cells, then header, footer and footnotes).
+    pub fn find_text(&self, text: &str) -> Vec<u32> {
+        self.doc
+            .find_text(&self.outline, text)
+            .into_iter()
+            .flat_map(|r| [r.start as u32, r.end as u32])
+            .collect()
+    }
+
+    /// Turns every place `text` is written ([`Editor::find_text`]) into a variable named
+    /// `name`, as one undo step; `anchor` and `focus` are the selection to restore on undo.
+    /// Returns how many places changed.
+    pub fn text_to_variable(
+        &mut self,
+        anchor: usize,
+        focus: usize,
+        text: &str,
+        name: &str,
+    ) -> Result<usize, JsError> {
+        self.begin(anchor, focus, false)?;
+        self.last_edit_end = None;
+        self.pending = None;
+        Ok(self.doc.text_to_variable(&self.outline, text, name)?)
+    }
+
+    /// Every variable as of the last layout, in reading order: a JSON array of
+    /// `{"name": text, "pos": flat position}`.
+    pub fn variables_json(&self) -> String {
+        let list: Vec<serde_json::Value> = self
+            .doc
+            .variables(&self.outline)
+            .into_iter()
+            .map(|v| serde_json::json!({"name": v.name, "pos": v.pos}))
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// The name of the variable just after `pos`, or `undefined`.
+    pub fn variable_at(&self, pos: usize) -> Option<String> {
+        self.doc.variable_at(&self.outline, pos)
+    }
+
+    /// The variable whose pill is under point `(x, y)` of page `page` (points): its flat
+    /// position and its pill, `[pos, x, y, width, height]`. `undefined` if none.
+    pub fn variable_hit(&self, page: usize, x: f32, y: f32) -> Option<Vec<f32>> {
+        let p = self.paginator.pages().get(page)?;
+        p.labels.iter().find_map(|l| {
+            let r = l.pill?;
+            if x < r.x || x > r.x + r.width || y < r.y || y > r.y + r.height {
+                return None;
+            }
+            let slot = self.outline.slots.get(l.paragraph)?;
+            let chars = slot.text.get(..l.byte)?.chars().count();
+            Some(vec![
+                (slot.flat + chars) as f32,
+                r.x,
+                r.y,
+                r.width,
+                r.height,
+            ])
+        })
+    }
+
+    /// Renames every variable called `from` (case and spacing ignored) to `to`, as one undo
+    /// step. Returns how many were renamed.
+    pub fn rename_variable(
+        &mut self,
+        anchor: usize,
+        focus: usize,
+        from: &str,
+        to: &str,
+    ) -> Result<usize, JsError> {
+        self.begin(anchor, focus, false)?;
+        self.last_edit_end = None;
+        Ok(self.doc.rename_variable(&self.outline, from, to)?)
+    }
+
+    /// Removes every variable called `name` (case and spacing ignored) from the text, as one
+    /// undo step. Returns how many were removed.
+    pub fn remove_variable(
+        &mut self,
+        anchor: usize,
+        focus: usize,
+        name: &str,
+    ) -> Result<usize, JsError> {
+        self.begin(anchor, focus, false)?;
+        self.last_edit_end = None;
+        Ok(self.doc.remove_variable(&self.outline, name)?)
+    }
+
+    /// Variables' colours as `#rrggbb`: the name, the pill behind it, and a filled-in
+    /// value's tint for the active variable (others are tinted with the pill's colour).
+    /// Invalid colours are ignored.
+    pub fn set_variable_colors(&mut self, ink: &str, fill: &str, active: &str) {
+        let parse = |s: &str| {
+            let h = s.trim().trim_start_matches('#');
+            (h.len() == 6)
+                .then(|| u32::from_str_radix(h, 16).ok())
+                .flatten()
+        };
+        if let Some(c) = parse(ink) {
+            self.variable_ink = c;
+        }
+        if let Some(c) = parse(fill) {
+            self.variable_fill = c;
+        }
+        if let Some(c) = parse(active) {
+            self.variable_active = c;
+        }
+    }
+
+    /// Shows the document filled in: each variable becomes its value from `values` (a JSON
+    /// object of name → value, names compared without case or spacing), or a blank line,
+    /// tinted on screen only. Edits are refused until [`Editor::end_preview`]; calling it
+    /// again fills the original afresh. Exports give the filled-in document. Not for an
+    /// editor that syncs.
+    pub fn fill_preview(&mut self, values: &str) -> Result<(), JsError> {
+        let raw: std::collections::HashMap<String, String> =
+            serde_json::from_str(values).map_err(|e| JsError::new(&e.to_string()))?;
+        let values: std::collections::HashMap<String, String> = raw
+            .into_iter()
+            .map(|(k, v)| (variable_key(&k), v))
+            .collect();
+        let source = self.preview.as_ref().map_or(&self.doc, |p| &p.doc);
+        let filled = self.copy_of(source)?;
+        filled.fill_variables(&filled.outline(), &values, true)?;
+        let history = History::new(&filled);
+        let doc = std::mem::replace(&mut self.doc, filled);
+        let history = std::mem::replace(&mut self.history, history);
+        if self.preview.is_none() {
+            self.preview = Some(Preview {
+                doc,
+                history,
+                read_only: self.read_only,
+            });
+        }
+        self.read_only = true;
+        self.last_edit_end = None;
+        self.pending = None;
+        Ok(())
+    }
+
+    /// Ends a preview: the document as it was, editable again if it was.
+    pub fn end_preview(&mut self) {
+        if let Some(p) = self.preview.take() {
+            self.doc = p.doc;
+            self.history = p.history;
+            self.read_only = p.read_only;
+        }
+    }
+
+    /// Whether the document is shown filled in.
+    pub fn is_preview(&self) -> bool {
+        self.preview.is_some()
+    }
+
+    /// In a preview: the variable whose filled-in values are tinted more strongly (empty for
+    /// none). Takes effect at the next layout.
+    pub fn set_active_variable(&mut self, name: &str) {
+        self.active_variable = (!name.trim().is_empty()).then(|| variable_key(name));
+    }
+
+    /// In a preview: the variable whose value is next to `pos` (after it, else before), or
+    /// `undefined`.
+    pub fn filled_at(&self, pos: usize) -> Option<String> {
+        self.doc.filled_at(&self.outline, pos)
+    }
+
     // --- export ---------------------------------------------------------------------------
 
     /// The document as a PDF, page for page as the editor lays it out, with the fonts
@@ -1443,17 +1665,30 @@ impl Editor {
             }
         }
         let bases: Vec<&TextStyle> = styled.iter().collect();
+        // Filled-in values are tinted like highlighted text (screen only).
+        let tint = format!("#{:06x}", self.variable_fill);
+        let active_tint = format!("#{:06x}", self.variable_active);
         let mut spans: Vec<Vec<StyleSpan>> = o
             .slots
             .iter()
             .zip(&formats)
             .zip(&bases)
             .map(|((slot, f), base)| {
-                let marks = comment_marks(&self.comments, slot, self.active_comment.as_deref());
+                let mut marks = comment_marks(&self.comments, slot, self.active_comment.as_deref());
+                if !self.plain {
+                    for r in &f.filled {
+                        let active =
+                            self.active_variable.as_deref() == Some(&variable_key(&r.name));
+                        marks.push((r.range.clone(), if active { &active_tint } else { &tint }));
+                    }
+                }
                 style_spans(base, &slot.text, &with_comments(&f.runs, &marks))
             })
             .collect();
         self.object_ids.clear();
+        // Variables' names, each once; a variable's object holds its index.
+        let mut names: Vec<String> = Vec::new();
+        let mut name_index: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
         let mut objects: Vec<Vec<ObjectInput>> = Vec::with_capacity(o.slots.len());
         for (slot, f) in o.slots.iter().zip(&formats) {
             let mut list = Vec::with_capacity(f.images.len());
@@ -1486,6 +1721,27 @@ impl Editor {
                         FieldKind::PageNumber => opendox_layout::FieldKind::PageNumber,
                         FieldKind::PageCount => opendox_layout::FieldKind::PageCount,
                     }),
+                    x: 0.0,
+                    y: 0.0,
+                });
+            }
+            for v in &f.variables {
+                let byte = slot
+                    .text
+                    .char_indices()
+                    .nth(v.offset)
+                    .map_or(slot.text.len(), |(b, _)| b);
+                let index = *name_index.entry(v.name.as_str()).or_insert_with(|| {
+                    names.push(v.name.clone());
+                    names.len() as u32 - 1
+                });
+                list.push(ObjectInput {
+                    byte,
+                    key: usize::MAX,
+                    width: 0.0,
+                    height: 0.0,
+                    rotation: 0.0,
+                    mode: ObjectMode::Field(opendox_layout::FieldKind::Variable(index)),
                     x: 0.0,
                     y: 0.0,
                 });
@@ -1612,6 +1868,11 @@ impl Editor {
                 paragraphs: o.footnotes[k].slots.clone().map(para).collect(),
             })
             .collect();
+        self.paginator.set_variables(VariableLook {
+            names,
+            ink: self.variable_ink,
+            fill: self.variable_fill,
+        });
         let pages = self
             .paginator
             .layout_with_notes(&mut self.engine, &blocks, &header, &footer, &notes)
@@ -1697,10 +1958,11 @@ impl Editor {
         out
     }
 
-    /// Highlights, underlines and strikethroughs on page `index`, highlights first, in groups
-    /// of [`DECORATION_STRIDE`]: `kind, x, y, width, height, colour` — a filled rectangle in
-    /// points; kind 0 highlight (draw before the text), 1 underline, 2 strikethrough; colour
-    /// as in [`Editor::page_glyphs`].
+    /// Highlights, underlines and strikethroughs on page `index`, what goes behind the text
+    /// first, in groups of [`DECORATION_STRIDE`]: `kind, x, y, width, height, colour` — a
+    /// filled rectangle in points; kind 0 highlight (draw before the text), 1 underline,
+    /// 2 strikethrough, 3 a variable's pill (a rounded box, before the text); colour as in
+    /// [`Editor::page_glyphs`].
     pub fn page_decorations(&self, index: usize) -> Vec<f32> {
         let decorations = self.paginator.placed_decorations(index);
         let mut out = Vec::with_capacity(decorations.len() * DECORATION_STRIDE);
@@ -1710,6 +1972,7 @@ impl Editor {
                     DecorationKind::Highlight => 0.0,
                     DecorationKind::Underline => 1.0,
                     DecorationKind::Strikethrough => 2.0,
+                    DecorationKind::Pill => 3.0,
                 },
                 d.rect.x,
                 d.rect.y,
@@ -1942,8 +2205,66 @@ impl Editor {
         self.doc.import(bytes)
     }
 
-    /// The document as a PDF, as `export_pdf` makes it.
+    /// The document as a PDF, as `export_pdf` makes it: variables as blank lines, or as
+    /// filled in during a preview (without the screen's tint).
     pub fn pdf_bytes(&mut self, title: &str) -> Result<Vec<u8>, ExportError> {
+        let blank = if self.preview.is_some() {
+            None
+        } else {
+            self.blank_copy()?
+        };
+        let saved = blank.map(|b| std::mem::replace(&mut self.doc, b));
+        self.plain = true;
+        let out = self.pdf_of_doc(title);
+        self.plain = false;
+        if let Some(doc) = saved {
+            self.doc = doc;
+        }
+        // Back to what the screen shows.
+        self.layout();
+        out
+    }
+
+    /// The document as a Word file, as `export_docx` makes it: variables as blank lines, or
+    /// as filled in during a preview.
+    pub fn docx_bytes(&self, title: &str) -> Result<Vec<u8>, ExportError> {
+        let options = DocxOptions {
+            default_font: &self.style.font_family,
+            default_size: self.style.font_size,
+            page: *self.paginator.geometry(),
+            title: (!title.is_empty()).then_some(title),
+        };
+        if self.preview.is_none() {
+            if let Some(blank) = self.blank_copy()? {
+                return opendox_export::docx(&blank, &options);
+            }
+        }
+        opendox_export::docx(&self.doc, &options)
+    }
+
+    /// A copy of the document with every variable a blank line, if it has any.
+    fn blank_copy(&self) -> Result<Option<Document>, ExportError> {
+        let outline = self.doc.outline();
+        if self.doc.variables(&outline).is_empty() {
+            return Ok(None);
+        }
+        let doc = self
+            .copy_of(&self.doc)
+            .map_err(|e| ExportError::Document(e.to_string()))?;
+        doc.fill_variables(&doc.outline(), &std::collections::HashMap::new(), false)
+            .map_err(|e| ExportError::Document(e.to_string()))?;
+        Ok(Some(doc))
+    }
+
+    /// A separate copy of a document (a replica of its own, with no history).
+    fn copy_of(&self, doc: &Document) -> Result<Document, opendox_model::ModelError> {
+        let copy = Document::new();
+        copy.import(&doc.export_snapshot()?)?;
+        Ok(copy)
+    }
+
+    /// The PDF of `self.doc` as laid out now.
+    fn pdf_of_doc(&mut self, title: &str) -> Result<Vec<u8>, ExportError> {
         self.layout();
         let texts: Vec<&str> = self.outline.slots.iter().map(|s| s.text.as_str()).collect();
         let files: Vec<Option<(ImageData, ImageProps)>> = self
@@ -2015,17 +2336,6 @@ impl Editor {
             headings: &headings,
         };
         opendox_export::pdf(&self.paginator, self.engine.fonts(), &texts, &info)
-    }
-
-    /// The document as a Word file, as `export_docx` makes it.
-    pub fn docx_bytes(&self, title: &str) -> Result<Vec<u8>, ExportError> {
-        let options = DocxOptions {
-            default_font: &self.style.font_family,
-            default_size: self.style.font_size,
-            page: *self.paginator.geometry(),
-            title: (!title.is_empty()).then_some(title),
-        };
-        opendox_export::docx(&self.doc, &options)
     }
 }
 
@@ -3297,5 +3607,192 @@ mod tests {
         let pdf = String::from_utf8_lossy(&pdf);
         assert!(pdf.contains("https://example.com"));
         assert!(!pdf.contains("javascript"));
+    }
+
+    /// Every deflated part of a .docx, as one text.
+    fn docx_text(docx: &[u8]) -> String {
+        let mut out = String::new();
+        let mut at = 0;
+        while docx.get(at..at + 4) == Some(b"PK\x03\x04") {
+            let n = |o: usize| u32::from_le_bytes(docx[at + o..at + o + 4].try_into().unwrap());
+            let h = |o: usize| u16::from_le_bytes([docx[at + o], docx[at + o + 1]]) as usize;
+            let start = at + 30 + h(26) + h(28);
+            let data = &docx[start..start + n(18) as usize];
+            out +=
+                &String::from_utf8_lossy(&miniz_oxide::inflate::decompress_to_vec(data).unwrap());
+            at = start + data.len();
+        }
+        out
+    }
+
+    #[test]
+    fn a_variable_is_drawn_as_its_name_in_a_pill_sized_to_the_name() {
+        let mut e = editor_with("Dear , hello");
+        let plain_width = e.caret_rect(6, false).unwrap()[1];
+        e.insert_variable(5, "Client").unwrap();
+        e.layout();
+        assert_eq!(e.variable_at(5).as_deref(), Some("Client"));
+        assert_eq!(e.variables_json(), r#"[{"name":"Client","pos":5}]"#);
+        // The name is a label on the page, with a pill behind it.
+        let page = &e.paginator.pages()[0];
+        let label = page.labels.iter().find(|l| l.text == "Client").unwrap();
+        let pill = label.pill.unwrap();
+        assert!(pill.width > 20.0 && pill.height > 10.0);
+        // The text after it moved right by the pill's width.
+        let after = e.caret_rect(7, false).unwrap()[1];
+        assert!(
+            (after - plain_width - pill.width).abs() < 0.5,
+            "{after} {plain_width}"
+        );
+        // Kind 3, drawn with the pill's colour, before underlines.
+        let d = e.page_decorations(0);
+        let pills: Vec<&[f32]> = d
+            .chunks(DECORATION_STRIDE)
+            .filter(|c| c[0] == 3.0)
+            .collect();
+        assert_eq!(pills.len(), 1);
+        assert_eq!(pills[0][5], 0xdbe7fb as f32);
+        // Its glyphs are in the name's colour.
+        assert!(e
+            .page_glyphs(0)
+            .chunks(GLYPH_STRIDE)
+            .any(|g| g[6] == 0x1d4ed8 as f32));
+        // A click on the pill finds it; beside it doesn't.
+        let mid = (pill.x + pill.width / 2.0, pill.y + pill.height / 2.0);
+        let hit = e.variable_hit(0, mid.0, mid.1).unwrap();
+        assert_eq!(hit[0], 5.0);
+        assert!(e.variable_hit(0, pill.x - 2.0, mid.1).is_none());
+        // A longer name, a wider pill.
+        e.rename_variable(0, 0, "client", "Client's full name")
+            .unwrap();
+        e.layout();
+        let page = &e.paginator.pages()[0];
+        let wider = page.labels.iter().find_map(|l| l.pill).unwrap();
+        assert!(wider.width > pill.width * 2.0);
+    }
+
+    #[test]
+    fn variables_in_cells_headers_and_footnotes_get_their_pills_too() {
+        let mut e = editor_with("Body");
+        e.insert_table(4, 1, 1).unwrap();
+        e.layout();
+        let cell = e
+            .outline
+            .cell_start(&e.outline.tables().next().unwrap().id, 0, 0)
+            .unwrap();
+        e.insert_variable(cell, "In cell").unwrap();
+        e.set_header(true).unwrap();
+        e.layout();
+        let header = e.outline.slots[e.outline.header.start].flat;
+        e.insert_variable(header, "In header").unwrap();
+        e.layout();
+        let note = e.insert_footnote(2).unwrap();
+        e.layout();
+        e.insert_variable(note, "In note").unwrap();
+        e.layout();
+        let names: Vec<&str> = e.paginator.pages()[0]
+            .labels
+            .iter()
+            .filter(|l| l.pill.is_some())
+            .map(|l| l.text.as_str())
+            .collect();
+        for n in ["In cell", "In header", "In note"] {
+            assert!(names.contains(&n), "{names:?}");
+        }
+    }
+
+    #[test]
+    fn every_place_a_text_is_written_becomes_a_variable_in_one_undo_step() {
+        let mut e = editor_with("Marko and Marko");
+        assert_eq!(e.find_text("Marko"), vec![0, 5, 10, 15]);
+        assert_eq!(e.text_to_variable(0, 5, "Marko", "Client").unwrap(), 2);
+        e.layout();
+        assert_eq!(e.text(), "\u{FFFC} and \u{FFFC}");
+        e.undo(0, 0).unwrap();
+        e.layout();
+        assert_eq!(e.text(), "Marko and Marko");
+        // A selection on its own.
+        e.selection_to_variable(10, 15, "Client").unwrap();
+        e.layout();
+        assert_eq!(e.text(), "Marko and \u{FFFC}");
+        assert_eq!(e.remove_variable(0, 0, "CLIENT").unwrap(), 1);
+        e.layout();
+        assert_eq!(e.text(), "Marko and ");
+    }
+
+    #[test]
+    fn exports_write_variables_as_blank_lines_and_leave_the_document_as_it_was() {
+        let mut e = editor_with("Name: ");
+        e.insert_variable(6, "Name").unwrap();
+        e.layout();
+        let docx = docx_text(&e.docx_bytes("t").unwrap());
+        assert!(docx.contains("Name: ________"), "{docx}");
+        let pdf = e.pdf_bytes("t").unwrap();
+        assert!(pdf.starts_with(b"%PDF"));
+        // Still a variable, still drawn as one.
+        assert_eq!(e.variable_at(6).as_deref(), Some("Name"));
+        assert!(e.paginator.pages()[0]
+            .labels
+            .iter()
+            .any(|l| l.pill.is_some()));
+    }
+
+    #[test]
+    fn a_preview_shows_the_values_tinted_refuses_edits_and_exports_them_plain() {
+        let mut e = editor_with("To  from ");
+        e.insert_variable(9, "Office").unwrap();
+        e.insert_variable(3, "Client").unwrap();
+        e.layout();
+        e.fill_preview(r#"{"client": "Marko"}"#).unwrap();
+        e.layout();
+        assert!(e.is_preview());
+        assert_eq!(e.text(), "To Marko from ________");
+        assert!(e.variables_json() == "[]");
+        assert_eq!(e.filled_at(4).as_deref(), Some("Client"));
+        assert_eq!(e.filled_at(17).as_deref(), Some("Office"));
+        // Edits are refused (checked in the browser: JsError needs wasm).
+        assert!(e.is_read_only());
+        // Values are tinted with the pill's colour, the active variable's more strongly.
+        let tints = |e: &Editor| -> Vec<f32> {
+            e.page_decorations(0)
+                .chunks(DECORATION_STRIDE)
+                .filter(|c| c[0] == 0.0)
+                .map(|c| c[5])
+                .collect()
+        };
+        assert_eq!(tints(&e), vec![0xdbe7fb as f32, 0xdbe7fb as f32]);
+        e.set_active_variable("Office");
+        e.layout();
+        assert!(tints(&e).contains(&(0xb6cdf3 as f32)));
+        // Typing more fills the original afresh.
+        e.fill_preview(r#"{"Client": "Ana", "office": "Skopje"}"#)
+            .unwrap();
+        e.layout();
+        assert_eq!(e.text(), "To Ana from Skopje");
+        let docx = docx_text(&e.docx_bytes("t").unwrap());
+        assert!(docx.contains("To Ana from Skopje"), "{docx}");
+        assert!(!docx.contains("dbe7fb"));
+        e.pdf_bytes("t").unwrap();
+        // The tint is back on screen after the export.
+        assert!(!tints(&e).is_empty());
+        e.end_preview();
+        e.layout();
+        assert!(!e.is_preview());
+        assert_eq!(e.text(), "To \u{FFFC} from \u{FFFC}");
+        assert!(!e.is_read_only());
+    }
+
+    #[test]
+    fn screen_readers_hear_a_variable_by_its_name_and_copies_keep_it() {
+        let mut e = editor_with("a b");
+        e.insert_variable(1, "Name").unwrap();
+        e.layout();
+        assert_eq!(e.speech_parts(0, 4), r#"["a",{"var":"Name"}," b"]"#);
+        let clip = e.copy_json(0, 4);
+        let at = e.paste(e.len(), &clip).unwrap();
+        e.layout();
+        assert_eq!(at, 8);
+        let names: Vec<serde_json::Value> = serde_json::from_str(&e.variables_json()).unwrap();
+        assert_eq!(names.len(), 2);
     }
 }

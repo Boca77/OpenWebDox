@@ -7,7 +7,7 @@
 //! also carries the JSON, so pasting between opendox documents loses nothing.
 //!
 //! Tables and images aren't carried: a table's cells come out as paragraphs and images are
-//! left out.
+//! left out. Variables travel between opendox documents (in the JSON), not into other apps.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -20,6 +20,7 @@ use crate::format::{Align, CharFormat, ListFormat, ListKind, ParagraphFormat, Sc
 use crate::image::IMAGE_PLACEHOLDER;
 use crate::outline::Outline;
 use crate::style::StyleName;
+use crate::variable::clean_name;
 
 /// Copied content: paragraphs in order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -50,6 +51,18 @@ pub struct ClipParagraph {
     pub indent_start: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list: Option<ClipList>,
+    /// Variables in the paragraph, in text order. Not part of `text`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<ClipVariable>,
+}
+
+/// A variable in a [`ClipParagraph`]: where it goes in the paragraph's text (a char index;
+/// several may share one), and its name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipVariable {
+    pub at: usize,
+    pub name: String,
 }
 
 /// A list item's place: `bullet`, `number` or `check`, its level, and which list (items
@@ -214,6 +227,7 @@ impl ClipParagraph {
                 id: format!("{:x}", l.id),
                 checked: l.checked,
             }),
+            variables: Vec::new(),
         }
     }
 }
@@ -418,8 +432,17 @@ impl Document {
                 .map(|r| ClipRun::of(at(r.range.start.max(s)), at(r.range.end.min(e)), &r.format))
                 .filter(|r| r.start < r.end)
                 .collect();
-            clip.paragraphs
-                .push(ClipParagraph::of(text, runs, &f.paragraph));
+            let mut p = ClipParagraph::of(text, runs, &f.paragraph);
+            p.variables = f
+                .variables
+                .iter()
+                .filter(|v| (s..e).contains(&v.offset))
+                .map(|v| ClipVariable {
+                    at: at(v.offset),
+                    name: v.name.clone(),
+                })
+                .collect();
+            clip.paragraphs.push(p);
         }
         clip
     }
@@ -462,10 +485,12 @@ impl Document {
 
         self.raw_insert(&container, loc.offset, &text, Some(&CharFormat::default()))?;
         let mut lists = HashMap::new();
+        let mut starts = Vec::with_capacity(paras.len());
         let mut start = loc.offset;
         let last = paras.len() - 1;
         for (k, (p, t)) in paras.iter().zip(&texts).enumerate() {
             let n = t.chars().count();
+            starts.push(start);
             for r in &p.runs {
                 // Runs index the clip's text, which may have had characters dropped.
                 let (a, b) = (r.start.min(n), r.end.min(n));
@@ -485,7 +510,28 @@ impl Document {
             }
             start += n + 1;
         }
+        // Variables last, from the end back, so the offsets still to come stay where they were.
+        // Each takes the format of the pasted text before it (after it at a paragraph's start).
+        let mut added = 0;
+        for ((p, t), &start) in paras.iter().zip(&texts).zip(&starts).rev() {
+            let n = t.chars().count();
+            let mut vars: Vec<&ClipVariable> = p.variables.iter().collect();
+            vars.sort_by_key(|v| v.at);
+            for v in vars.into_iter().rev() {
+                let Some(name) = clean_name(&v.name) else {
+                    continue;
+                };
+                let at = start + v.at.min(n);
+                let from = if at > start { at - 1 } else { at };
+                let format = CharFormat {
+                    link: None,
+                    ..self.char_format_in(&body, from)
+                };
+                self.put_variable(&container, at, &name, &format)?;
+                added += 1;
+            }
+        }
         self.doc.commit();
-        Ok(pos + text.chars().count())
+        Ok(pos + text.chars().count() + added)
     }
 }
