@@ -146,7 +146,9 @@ checked against the browser's accessibility tree, not yet with every screen read
 ## Theming
 
 The editor's own marks (caret, selection, image handles) read `--opendox-accent`,
-`--opendox-selection`, `--opendox-selection-blurred` and `--opendox-caret`. The toolbar and
+`--opendox-selection`, `--opendox-selection-blurred` and `--opendox-caret`. Variables' pills read
+`--opendox-variable-ink`, `--opendox-variable-fill` and `--opendox-variable-active` (`#rrggbb`),
+once when the view starts. The toolbar and
 the other parts read `--opendox-ui-font`, `--opendox-ui-surface`, `--opendox-ui-text`,
 `--opendox-ui-muted`, `--opendox-ui-line`, `--opendox-ui-hover` and `--opendox-ui-danger`
 (light defaults: set them for a dark theme). Every part has its own `opendox-*` class; the

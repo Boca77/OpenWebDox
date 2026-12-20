@@ -115,6 +115,7 @@ jobs:
       - { name: e2e editing, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:editing }
       - { name: e2e comments, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:comments }
       - { name: e2e footnotes, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:footnotes }
+      - { name: e2e variables, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:variables }
       - { name: e2e import, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:import }
       - { name: e2e toolbar, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:toolbar }
       - { name: e2e a11y, if: "!cancelled() && steps.start.outcome == 'success'", run: npm run e2e:a11y }

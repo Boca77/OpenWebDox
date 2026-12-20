@@ -1,15 +1,15 @@
-# Handoff — what's next (2026-12-15)
+# Handoff — what's next (2026-12-21)
 
 Read `CLAUDE.md`, then `docs/roadmap.md` (milestones + Known debt) and `docs/decisions.md`
-(D1–D33) before changing anything. This file is the short version: where things stand, what to
+(D1–D36) before changing anything. This file is the short version: where things stand, what to
 do next, and the traps.
 
 ## Where things stand
 
-Milestones M0–M26 are done: the v1 list (D26) is built, and since M26 (D33) the package ships
-the whole editor (`createEditor` turns every part on). At the last stop everything was green
-locally: `cargo test --workspace` (351 tests), clippy, fmt, every browser suite (400 checks)
-and `check:package`.
+Milestones M0–M27 are done: the v1 list (D26) is built, since M26 (D33) the package ships
+the whole editor (`createEditor` turns every part on), and M27 (D36) added variables. At the
+last stop everything was green locally: `cargo test --workspace` (373 tests), clippy, fmt,
+every browser suite (494 checks in 14 suites) and `check:package`.
 `.github/workflows/ci.yml` runs the same on GitHub, plus the storage tests on real PostgreSQL
 and MySQL.
 
@@ -100,6 +100,13 @@ the version on main until it should go out. Up to 0.2.3 the owner ran `npm publi
 approved it on their phone. `npm run check:package` installs the
 packed tarball and runs it; `-- --from-npm[=VERSION]` checks the published one instead.
 
+Variables (M27, D36) are built for eFakta's templates: a named placeholder drawn as a pill,
+inserted at the caret or from a selection or every place a text is written, renamed and
+removed by name, kept by copy and paste; `fillPreview` shows the document filled in
+(read-only, values tinted) and downloads write values, or `________` without a preview.
+`npm run e2e:variables`. What a template is (its documents, their shared variables, the
+values form) is the app's.
+
 Not built: suggestions (tracked changes), bidi caret movement, colour emoji.
 
 ## How to run and verify
@@ -185,6 +192,11 @@ restack (~7 ms at 115 pages).
   with relative paths from the right folder.
 - `.cargo/config.toml` is local and untracked (target dir outside OneDrive, LLVM for wasm).
   CRLF warnings on commit are harmless.
+- **On Linux** (the eFakta machine is Fedora): `.cargo/config.toml` only needs `[env]`
+  `CC_wasm32_unknown_unknown = "clang"` and `AR_wasm32_unknown_unknown = "llvm-ar"`; run the
+  browser checks with `CHROME=/usr/bin/chromium-browser` and `TEMP` set (the older scripts
+  build their profile paths from it). wasm-pack 0.13 passes `--release` with `--profile` and
+  cargo refuses it: use 0.14 or later (`cargo install wasm-pack --locked`).
 
 ## Open questions for the owner
 1. Is ~0.6 MB per embedded font acceptable in .docx files?

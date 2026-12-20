@@ -393,6 +393,30 @@ are there out of the box and go when switched off; view-only keeps Download and 
   shows beside the scrollbar while the pages scroll (`e2e`, `e2e:toolbar`). The demo pages
   leave 8rem under the last page.
 
+## M27 — Variables ✅
+A named placeholder in the text (D36), for templates. `npm run e2e:variables`: a variable put
+at the caret is one placeholder drawn as a pill sized to its name and pushing the text after
+it along; a click on the pill selects it and fires `"variable"` with its name and place on
+screen; the caret steps over it, Backspace removes it whole and undo brings it back; a
+selection, and every place a text is written, become variables in one undo step each;
+renaming (case and spacing ignored) widens the pill, removing takes every one of a name; copy
+and paste keep them; screen readers hear "variable, <name>"; the .docx and the PDF have a
+blank line in its place and the document keeps it; the preview fills values in, tinted, the
+active variable's more strongly, read-only without an edit, a click on a value naming its
+variable, its exports plain and filled, an empty value a blank line, and `endPreview` gives the
+variables back. Model tests (`tests/variables.rs`): insert, format taken, typing beside it,
+selection, names, rename and remove, find and swap across body, cell and header in one undo
+step, filling in with and without the mark, sync, copy and paste. Wasm tests: the pill and the
+text after it, pills in cells, header and footnotes, hits, exports, the preview, speech.
+- D36. Model: `insert_variable_at`, `replace_with_variable`, `variables`, `variable_at`,
+  `rename_variable`, `remove_variable`, `find_text`, `text_to_variable`, `fill_variables`,
+  `filled_at`, `variable_key`, `BLANK`, `SlotFormat.variables` / `filled`, `ClipVariable`.
+  Layout: `FieldKind::Variable`, `VariableLook`, `DecorationKind::Pill` (and `behind()`),
+  `ShapedLabel.descent`, `PlacedLabel.pill`. View: `insertVariable`, `findText`,
+  `textToVariable`, `variables`, `renameVariable`, `removeVariable`, `fillPreview`,
+  `endPreview`, `previewing`, `setActiveVariable`, `setVariableColors`, the `"variable"` event
+  (`VariableClick`); decoration kind 3 in the renderer.
+
 ## Known debt
 - Fonts: WOFF/WOFF2 web fonts are refused rather than unpacked. A font the app's library
   removes stays in editors already open until they reload. The server's PDF export reads its

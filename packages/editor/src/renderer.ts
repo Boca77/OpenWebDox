@@ -38,8 +38,9 @@ export const OBJECT_STRIDE = 9;
 export const GLYPH_STRIDE = 7;
 
 /**
- * Floats per decoration: kind (0 highlight, 1 underline, 2 strikethrough), x, y, width,
- * height (a filled rectangle, points), colour as for glyphs. Highlights come first.
+ * Floats per decoration: kind (0 highlight, 1 underline, 2 strikethrough, 3 a variable's
+ * pill), x, y, width, height (a filled rectangle, points; a pill's corners are rounded),
+ * colour as for glyphs. What goes behind the text (highlights, pills) comes first.
  */
 export const DECORATION_STRIDE = 6;
 
@@ -50,6 +51,9 @@ export const RULE_STRIDE = 4;
 const RULE_WIDTH_PT = 0.75;
 
 const INK = "#1d2129";
+
+/** Corner radius of a variable's pill, in points. */
+const PILL_RADIUS_PT = 3.75;
 
 /** A layout colour (`0xRRGGBB`, or negative for the default ink) as CSS. */
 function css(color: number): string {
@@ -309,9 +313,17 @@ export class PageRenderer {
     behind: boolean,
   ): void {
     for (let i = 0; i < data.length; i += DECORATION_STRIDE) {
-      if ((data[i] === 0) !== behind) continue;
+      const kind = data[i];
+      if ((kind === 0 || kind === 3) !== behind) continue;
       const k = devicePerPt;
       ctx.fillStyle = css(data[i + 5]);
+      if (kind === 3) {
+        const [x, y, w, h] = [data[i + 1] * k, data[i + 2] * k, data[i + 3] * k, data[i + 4] * k];
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, Math.min(h / 2, PILL_RADIUS_PT * k));
+        ctx.fill();
+        continue;
+      }
       const h = behind ? data[i + 4] * k : Math.max(1, data[i + 4] * k);
       ctx.fillRect(data[i + 1] * k, data[i + 2] * k, data[i + 3] * k, h);
     }

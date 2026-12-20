@@ -39,6 +39,7 @@ export const ACCESSIBILITY_STRINGS = {
   link: "link",
   linkTo: "link, {text}",
   footnoteReference: "footnote {n}",
+  variable: "variable, {name}",
   pageNumber: "page number",
   pageCount: "page count",
   body: "document text",
@@ -131,7 +132,13 @@ export interface AccessibilityOptions {
 export type CaretMove = "char" | "word" | "line";
 
 /** A part of spoken text, as `Editor.speech_parts` returns it. */
-type Part = string | { t: string; u: string } | { alt: string } | { note: number } | { field: "page" | "pages" };
+type Part =
+  | string
+  | { t: string; u: string }
+  | { alt: string }
+  | { note: number }
+  | { var: string }
+  | { field: "page" | "pages" };
 
 /** A block of the hidden copy, as `Editor.structure` describes it. */
 type Block =
@@ -437,6 +444,7 @@ export class ScreenReader {
         if ("t" in p) return `${p.t} (${this.strings.link})`;
         if ("alt" in p) return ` ${p.alt ? fill(this.strings.imageNamed, { alt: p.alt }) : this.strings.image} `;
         if ("note" in p) return ` ${fill(this.strings.footnoteReference, { n: String(p.note) })} `;
+        if ("var" in p) return ` ${fill(this.strings.variable, { name: p.var })} `;
         return ` ${p.field === "page" ? this.strings.pageNumber : this.strings.pageCount} `;
       })
       .join("")
@@ -632,6 +640,11 @@ export class ScreenReader {
         sup.textContent = String(p.note);
         sup.setAttribute("aria-label", fill(this.strings.footnoteReference, { n: String(p.note) }));
         el.append(sup);
+      } else if ("var" in p) {
+        const v = document.createElement("span");
+        v.setAttribute("aria-label", fill(this.strings.variable, { name: p.var }));
+        v.textContent = p.var;
+        el.append(v);
       } else {
         el.append(` ${p.field === "page" ? this.strings.pageNumber : this.strings.pageCount} `);
       }

@@ -26,6 +26,7 @@ export type {
   RemoteSelection,
   TableCommand,
   TableInfo,
+  VariableClick,
 } from "./view.js";
 export { Collaboration } from "./collab.js";
 export { LocalCopy } from "./offline.js";

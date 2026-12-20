@@ -72,6 +72,7 @@ The view calls most of `Editor` for you. What apps call directly:
 | `setSelection(anchor, focus)`, `goTo(pos)` | Select; move the caret there and scroll to it. |
 | `formatState()` | Everything a toolbar shows: character and paragraph formats, region, undo state. |
 | `on("edit" \| "remote" \| "selection" \| "fonts" \| "layout", fn)` | Listen; returns a function that stops listening. `"layout"`: pages laid out and drawn again for any reason (zoom, fonts arriving, remote edits). |
+| `on("variable", fn)` | A click on a variable's pill (which selects it), or in a preview on a value: `fn({ name, pos, rect, preview })`, `rect` in client pixels, for your own bubble or field. |
 | `element`, `zoom` | The element the pages are in; the zoom `setZoom` last set. |
 | `onUpdate`, `onSelectionChange` | Single callbacks, for timings and toolbars. |
 | `onLinkRequest`, `onCommentRequest` | Ctrl+K and Ctrl+Alt+M: open your link or comment box. |
@@ -115,6 +116,19 @@ bottom, left })` (points; throws if no room is left for text), `setMargin("heade
 `resolveComment(id, resolved?)`, `editComment(id, text)`, `deleteComment(id)`,
 `commentAtCaret()`, `setActiveComment(id | null)`. The cards beside the page are app UI (the
 demo's `setUpComments` is one).
+
+**Variables** (named placeholders, drawn as pills; filled in when the document is used):
+`insertVariable(name)` (at the caret, or the selection within one paragraph becomes one),
+`variables()` (`{ name, pos }` in reading order), `findText(text)`, `textToVariable(text,
+name)` (every place, one undo step), `renameVariable(from, to)`, `removeVariable(name)` (names
+compared without case or spacing), `setVariableColors({ ink, fill, active })` (or
+`--opendox-variable-ink`, `-fill`, `-active` on the container, read at start). The preview:
+`fillPreview(values)` shows the document filled in (`{ name: value }`; none is `________`),
+read-only and without `"edit"` events, its values tinted; call it again as values change,
+`setActiveVariable(name | null)` tints one more strongly, `endPreview()` goes back,
+`previewing`. Downloads write variables as `________`, or a preview's values without the tint.
+On the bare `Editor` the same is `fill_preview(json)`, `end_preview()`, then `export_pdf` /
+`export_docx`, for filling documents without a view.
 
 **Word files**: `importDocx(bytes)` replaces the document (one undo step, for everyone
 editing) and returns a list of `DocxWarning` keys for what had to change. It throws a

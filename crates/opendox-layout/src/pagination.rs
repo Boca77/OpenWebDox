@@ -24,8 +24,12 @@ pub const BREAK_MARGIN: f32 = 9.0;
 /// in points.
 pub const NOTE_SEPARATOR: f32 = 12.0;
 
-/// Room on each side of a variable's name inside its pill, as a share of the text's size.
-pub const PILL_PADDING: f32 = 0.3;
+/// Room on each side of a variable's name inside its pill, as a share of the name's size.
+pub const PILL_PADDING: f32 = 0.45;
+/// Room above and below the name inside its pill, as a share of the name's size.
+const PILL_PADDING_Y: f32 = 0.12;
+/// A variable's name is this much smaller than the text around it.
+const PILL_TEXT_SCALE: f32 = 0.8;
 
 /// What variables ([`FieldKind::Variable`]) show and how: their names, and the colours of the
 /// name and of the pill behind it (`0xRRGGBB`).
@@ -48,9 +52,12 @@ impl Default for VariableLook {
 }
 
 impl VariableLook {
-    /// The style a name is drawn in: the text's size, weight, slant and shift, in the ink.
+    /// The style a name is drawn in: a little smaller than the text, semibold, in the ink;
+    /// the text's family, slant and shift.
     fn style(&self, text: &TextStyle) -> TextStyle {
         TextStyle {
+            font_size: text.font_size * PILL_TEXT_SCALE,
+            font_weight: 600.0,
             color: Some(self.ink),
             highlight: None,
             underline: false,
@@ -895,6 +902,7 @@ impl Paginator {
             byte,
             text: name.clone(),
             pad: PILL_PADDING * style.font_size,
+            pad_y: PILL_PADDING_Y * style.font_size,
             shift: style.baseline_shift,
             x,
             width,
@@ -1725,8 +1733,9 @@ impl Stacker {
 struct VariableLabel {
     byte: usize,
     text: String,
-    /// Room on each side of the name inside the pill.
+    /// Room on each side of the name inside the pill, and above and below it.
     pad: f32,
+    pad_y: f32,
     /// The text's superscript or subscript shift, which the pill follows.
     shift: f32,
     x: f32,
@@ -1744,7 +1753,7 @@ impl VariableLabel {
                 gl.y += baseline;
             }
         }
-        let top = baseline - self.shift - self.label.ascent;
+        let top = baseline - self.shift - self.label.ascent - self.pad_y;
         PlacedLabel {
             paragraph,
             byte: self.byte,
@@ -1754,7 +1763,7 @@ impl VariableLabel {
                 x: self.x,
                 y: top,
                 width: self.width,
-                height: self.label.ascent + self.label.descent,
+                height: self.label.ascent + self.label.descent + 2.0 * self.pad_y,
             }),
         }
     }
@@ -1779,7 +1788,9 @@ fn size_variable(
     let pad = PILL_PADDING * style.font_size;
     ObjectInput {
         width: label.as_ref().map_or(0.0, |l| l.width + 2.0 * pad),
-        height: label.as_ref().map_or(0.0, |l| l.ascent),
+        height: label
+            .as_ref()
+            .map_or(0.0, |l| l.ascent + PILL_PADDING_Y * style.font_size),
         rotation: 0.0,
         ..*o
     }

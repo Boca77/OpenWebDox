@@ -83,6 +83,7 @@ npm run e2e:pages      # page breaks, page setup, header/footer, page numbers, e
 npm run e2e:editing    # word movement/deletion, multi-click selection, copy/cut/paste (needs serve)
 npm run e2e:comments   # comments: add, card placement, highlight, reply, resolve, delete (needs serve)
 npm run e2e:footnotes  # footnotes: shortcut, toolbar, foot of page, click to jump, delete, exports (needs serve)
+npm run e2e:variables  # variables: pills, click event, selection/every place to one, rename, preview, exports (needs serve)
 npm run e2e:import     # opening Word files: button, undo, list of changes, bad files (needs serve)
 npm run e2e:toolbar    # the package's Toolbar with its default look, on demo/minimal.html (needs serve)
 npm run sync-server    # sync server at ws://127.0.0.1:5175 (SQLite in the temp folder; --memory)

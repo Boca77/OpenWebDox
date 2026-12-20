@@ -15,6 +15,17 @@ import {
   type WrapMode,
 } from "./images.js";
 
+/** A click on a variable: its name, position, and where it is on screen (client pixels). */
+export interface VariableClick {
+  name: string;
+  /** Flat position of the variable, or in a preview of the click in its value. */
+  pos: number;
+  /** The pill, or in a preview a caret-thin box where the value was clicked. */
+  rect: DOMRect;
+  /** Whether it was a value in a preview ({@link EditorView.fillPreview}). */
+  preview: boolean;
+}
+
 /**
  * Everything the view needs from the engine. The wasm `Editor` implements it. Positions are
  * flat positions: one number per caret position, body text and table cells together in
@@ -147,6 +158,33 @@ export interface EditorEngine extends LayoutSource {
   footnote_count(): number;
   /** Removes the footnote referenced at `pos` or holding `pos`; returns where the reference was. */
   delete_footnote(pos: number): number;
+  /** A variable named `name` at `pos`; returns the caret after it. */
+  insert_variable(pos: number, name: string): number;
+  /** The selection (in one paragraph) becomes a variable; returns the caret after it. */
+  selection_to_variable(anchor: number, focus: number, name: string): number;
+  /** Where `text` is written: `start, end` pairs. */
+  find_text(text: string): Uint32Array;
+  /** Every place `text` is written becomes a variable, one undo step; returns how many. */
+  text_to_variable(anchor: number, focus: number, text: string, name: string): number;
+  /** `[{"name", "pos"}]` in reading order. */
+  variables_json(): string;
+  /** The variable just after `pos`. */
+  variable_at(pos: number): string | undefined;
+  /** The variable whose pill is at the point: `[pos, x, y, width, height]` (points). */
+  variable_hit(page: number, x: number, y: number): Float32Array | undefined;
+  /** Renames every variable called `from` (case and spacing ignored); returns how many. */
+  rename_variable(anchor: number, focus: number, from: string, to: string): number;
+  /** Removes every variable called `name` from the text; returns how many. */
+  remove_variable(anchor: number, focus: number, name: string): number;
+  /** `#rrggbb`: the name, the pill, the active variable's tint in a preview. */
+  set_variable_colors(ink: string, fill: string, active: string): void;
+  /** Shows the document filled in with `values` (JSON name → value), read-only. */
+  fill_preview(values: string): void;
+  end_preview(): void;
+  is_preview(): boolean;
+  set_active_variable(name: string): void;
+  /** In a preview: the variable whose value is next to `pos`. */
+  filled_at(pos: number): string | undefined;
   /** `[first, last]` of `pos`'s region. */
   region_bounds(pos: number): Uint32Array;
   /** Start of the header (1) or footer (2). */
@@ -471,6 +509,7 @@ export class EditorView {
   private readonly remoteListeners: (() => void)[] = [];
   private readonly fontListeners: (() => void)[] = [];
   private readonly layoutListeners: (() => void)[] = [];
+  private readonly variableListeners: ((v: VariableClick) => void)[] = [];
   private readonly fontFamilyList: string[] = [];
   private readonly input: HTMLTextAreaElement;
   /** The screen-reader layer, unless the app turned it off. */
@@ -571,6 +610,7 @@ export class EditorView {
     });
     this.input.addEventListener("blur", () => container.classList.remove("opendox-focused"));
 
+    this.readVariableColors();
     this.relayout();
   }
 
@@ -611,13 +651,24 @@ export class EditorView {
    * with {@link addFont} (`"fonts"`), or pages laid out and drawn again for any reason, zoom
    * and fonts arriving included (`"layout"`).
    */
-  on(event: "edit" | "remote" | "selection" | "fonts" | "layout", listener: () => void): () => void {
-    const lists = {
+  on(event: "edit" | "remote" | "selection" | "fonts" | "layout", listener: () => void): () => void;
+  /**
+   * Listens for clicks on a variable (`"variable"`): on its pill, which selects it, or in a
+   * preview ({@link fillPreview}) on a value filled in for it. For the app's own bubble or
+   * field; the listener gets its name, position and where it is on screen.
+   */
+  on(event: "variable", listener: (v: VariableClick) => void): () => void;
+  on(
+    event: "edit" | "remote" | "selection" | "fonts" | "layout" | "variable",
+    listener: (() => void) | ((v: VariableClick) => void),
+  ): () => void {
+    const lists: Record<string, unknown[]> = {
       edit: this.editListeners,
       remote: this.remoteListeners,
       selection: this.selectionListeners,
       fonts: this.fontListeners,
       layout: this.layoutListeners,
+      variable: this.variableListeners,
     };
     const list = lists[event];
     list.push(listener);
@@ -644,6 +695,7 @@ export class EditorView {
     this.selectionListeners.length = 0;
     this.fontListeners.length = 0;
     this.layoutListeners.length = 0;
+    this.variableListeners.length = 0;
   }
 
   /** What the screen-reader layer needs from the view, reading the live selection. */
@@ -1194,6 +1246,151 @@ export class EditorView {
     return true;
   }
 
+  // --- variables -------------------------------------------------------------------------
+
+  /**
+   * Puts a variable named `name` at the caret, or turns the selected text into one (in the
+   * selected text's format; a selection must be within one paragraph, else it throws). The
+   * variable ends up selected. Throws when read-only or when the name is empty.
+   */
+  insertVariable(name: string): void {
+    const [lo, hi] = [Math.min(this.anchor, this.focus), Math.max(this.anchor, this.focus)];
+    const after = lo === hi ? this.engine.insert_variable(lo, name) : this.engine.selection_to_variable(lo, hi, name);
+    this.anchor = after - 1;
+    this.focus = after;
+    this.upstream = false;
+    this.edited();
+  }
+
+  /** Where `text` is written, exactly (case too), in every part of the document. */
+  findText(text: string): { start: number; end: number }[] {
+    const pairs = this.engine.find_text(text);
+    const out: { start: number; end: number }[] = [];
+    for (let i = 0; i + 1 < pairs.length; i += 2) out.push({ start: pairs[i], end: pairs[i + 1] });
+    return out;
+  }
+
+  /**
+   * Turns every place `text` is written ({@link findText}) into a variable named `name`, as
+   * one undo step. Returns how many places changed.
+   */
+  textToVariable(text: string, name: string): number {
+    const n = this.engine.text_to_variable(this.anchor, this.focus, text, name);
+    if (n > 0) this.collapseTo(Math.min(this.focus, this.engine.end()), false);
+    if (n > 0) this.edited();
+    return n;
+  }
+
+  /** Every variable in reading order: its name and position. */
+  variables(): { name: string; pos: number }[] {
+    return JSON.parse(this.engine.variables_json()) as { name: string; pos: number }[];
+  }
+
+  /** Renames every variable called `from` (case and spacing ignored), one undo step. */
+  renameVariable(from: string, to: string): number {
+    const n = this.engine.rename_variable(this.anchor, this.focus, from, to);
+    if (n > 0) this.edited();
+    return n;
+  }
+
+  /** Removes every variable called `name` (case and spacing ignored), one undo step. */
+  removeVariable(name: string): number {
+    const n = this.engine.remove_variable(this.anchor, this.focus, name);
+    if (n > 0) {
+      this.collapseTo(Math.min(this.anchor, this.focus, this.engine.end()), false);
+      this.edited();
+    }
+    return n;
+  }
+
+  /**
+   * Shows the document filled in: each variable as its value from `values` (by name, case
+   * and spacing ignored), a blank line when it has none; values tinted on screen only.
+   * Read-only meanwhile, and Download gives the filled-in document. Call again as the values
+   * change; {@link endPreview} goes back. Not an edit: no `"edit"` event.
+   */
+  fillPreview(values: Record<string, string>): void {
+    this.engine.fill_preview(JSON.stringify(values));
+    this.container.classList.add("opendox-readonly");
+    this.input.setAttribute("aria-readonly", "true");
+    this.anchor = Math.min(this.anchor, this.engine.end());
+    this.focus = Math.min(this.focus, this.engine.end());
+    this.relayout();
+  }
+
+  /** Back to the document as it was before {@link fillPreview}. */
+  endPreview(): void {
+    if (!this.engine.is_preview()) return;
+    this.engine.end_preview();
+    const ro = this.engine.is_read_only();
+    this.container.classList.toggle("opendox-readonly", ro);
+    this.input.setAttribute("aria-readonly", String(ro));
+    this.collapseTo(0, false);
+    this.relayout();
+  }
+
+  /** Whether the document is shown filled in. */
+  get previewing(): boolean {
+    return this.engine.is_preview();
+  }
+
+  /** In a preview: tints the values of variable `name` more strongly (`null` for none). */
+  setActiveVariable(name: string | null): void {
+    this.engine.set_active_variable(name ?? "");
+    this.relayout();
+  }
+
+  /** Variables' colours (`#rrggbb`): the name, its pill, and the active variable's values in a preview. */
+  setVariableColors(colors: { ink?: string; fill?: string; active?: string }): void {
+    this.engine.set_variable_colors(colors.ink ?? "", colors.fill ?? "", colors.active ?? "");
+    this.relayout();
+  }
+
+  /** Reads `--opendox-variable-ink`, `-fill` and `-active` from the container, where set. */
+  private readVariableColors(): void {
+    const css = getComputedStyle(this.container);
+    const get = (name: string) => {
+      const v = css.getPropertyValue(name).trim();
+      return /^#[0-9a-f]{6}$/i.test(v) ? v : "";
+    };
+    this.engine.set_variable_colors(get("--opendox-variable-ink"), get("--opendox-variable-fill"), get("--opendox-variable-active"));
+  }
+
+  /** A click on a variable's pill selects it and tells the listeners. Returns whether it was one. */
+  private clickVariable(page: number, x: number, y: number): boolean {
+    const hit = this.engine.variable_hit(page, x, y);
+    if (!hit) return false;
+    const pos = hit[0];
+    const name = this.engine.variable_at(pos);
+    if (name === undefined) return false;
+    const was = this.selection;
+    this.anchor = pos;
+    this.focus = pos + 1;
+    this.upstream = false;
+    this.drawSelection();
+    this.screenReader?.moved("char", was);
+    const pageEl = this.renderer.pages[page];
+    const r = pageEl.getBoundingClientRect();
+    const k = this.renderer.cssPerPt;
+    const rect = new DOMRect(r.left + hit[1] * k, r.top + hit[2] * k, hit[3] * k, hit[4] * k);
+    for (const l of [...this.variableListeners]) l({ name, pos, rect, preview: false });
+    return true;
+  }
+
+  /** In a preview, a click on a filled-in value tells the listeners which variable it's for. */
+  private clickFilled(pos: number): void {
+    if (this.variableListeners.length === 0 || !this.engine.is_preview()) return;
+    const name = this.engine.filled_at(pos);
+    if (name === undefined) return;
+    const c = this.engine.caret_rect(pos, false);
+    const pageEl = c ? this.renderer.pages[c[0]] : undefined;
+    if (!c || !pageEl) return;
+    const r = pageEl.getBoundingClientRect();
+    const k = this.renderer.cssPerPt;
+    const rect = new DOMRect(r.left + c[1] * k, r.top + c[2] * k, 0, (c[3] - c[2]) * k);
+    for (const l of [...this.variableListeners]) l({ name, pos, rect, preview: true });
+  }
+
   /** Ctrl+Enter: continues on a new page from the caret (replacing any selection). */
   insertPageBreak(): void {
     const at = this.deleteSelectionRaw();
@@ -1385,6 +1582,11 @@ export class EditorView {
       this.focusEditor();
       return;
     }
+    if (pt && !e.shiftKey && this.clickVariable(pt.page, pt.x, pt.y)) {
+      this.focusEditor();
+      return;
+    }
+    if (!e.shiftKey) this.clickFilled(hit[0]);
     const url = (e.ctrlKey || e.metaKey) && this.engine.link_at(hit[0]);
     if (url) {
       this.onOpenLink(url);

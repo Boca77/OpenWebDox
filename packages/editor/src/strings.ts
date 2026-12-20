@@ -340,6 +340,7 @@ export const ACCESSIBILITY_MK: AccessibilityOptions = {
     link: "врска",
     linkTo: "врска, {text}",
     footnoteReference: "фуснота {n}",
+    variable: "променлива, {name}",
     pageNumber: "број на страница",
     pageCount: "број на страници",
     body: "текст на документот",

@@ -511,5 +511,34 @@ only).
 - Comparing with npm, not with the previous commit, means a run that was cancelled or failed
   is made up for by the next push. Server binaries still go out on a `server-v*` tag.
 
+## D36 — Variables: a named placeholder, filled in on a copy (2026-12-20)
+- Asked for by eFakta (templates: a lawyer turns a real client's document into one with
+  "Client's name" in it, then types the values once to get the filled documents). A variable
+  is the object placeholder marked `variable = <name>` (expand `None`), like a footnote
+  reference (D22) but in any text: body, cells, header, footer, footnotes. One character, so
+  the caret steps over it and Backspace takes it whole, and it carries the format of the text
+  it sits in. Names are compared by `variable_key` (case and spacing ignored) and stored as
+  written. Rejected: a mark over ordinary text (half of it could be edited or mistyped, and
+  two variables side by side would merge).
+- Layout draws it as its name in a pill (`FieldKind::Variable`, `VariableLook` on the
+  paginator: names, ink, fill), a little smaller and semibold, sized to the name; the pill is
+  a `DecorationKind::Pill`, drawn before the text with rounded corners. Colours are the app's
+  (`--opendox-variable-*`, `setVariableColors`); the page stays white paper (D23).
+- Filling in is a model operation on a copy (`fill_variables`): each variable becomes its
+  value as ordinary text in its format, so a long value wraps like the text around it; one
+  without a value becomes `________`. The copy's values can carry a `filled` mark that only the
+  screen uses (the preview's tint, a click naming the variable). Exports never see variables:
+  without a preview they fill a copy with blanks, so neither the PDF nor the .docx writer
+  changed. Rejected: substituting values in layout (positions and caret mapping would differ
+  from the model, the reason D17 rejected it for page numbers) and teaching each exporter about
+  variables.
+- The preview (`fill_preview` / `end_preview`) swaps a filled copy in for the document and
+  keeps the original with its history: read-only, no edit events, not for a synced editor.
+- Copy and paste carry variables between opendox documents in the clip's JSON
+  (`ClipParagraph.variables`), not into other apps (like images).
+- Renaming, removing all of a name and turning every place a text is written into one
+  (`text_to_variable`) are each one change, so one undo step. What a template is and how its
+  documents share variables is the app's (eFakta keeps templates and their documents).
+
 ## Open
 - Colour emoji rendering.
